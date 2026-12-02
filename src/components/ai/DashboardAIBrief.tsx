@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { Bot, Sparkles, RefreshCw, ArrowRight, ShieldAlert, AlertTriangle } from 'lucide-react';
+import { MarkdownRenderer } from '@/components/ai/MarkdownRenderer';
 
 export function DashboardAIBrief() {
   const [brief, setBrief] = useState<string | null>(null);
@@ -47,11 +48,11 @@ export function DashboardAIBrief() {
             <div className="flex items-center gap-2">
               <h2 className="text-sm font-semibold text-white">ThreatLedger AI Executive SOC Brief</h2>
               <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                Groq Live
+                Live AI
               </span>
             </div>
             <p className="text-xs text-slate-400">
-              Real-time synthesis of analyst deadlines, threat actors, CVEs, malware, and audit logs.
+              Real-time synthesis of analyst deadlines, threat actors, CVEs, malware, and operational activity.
             </p>
           </div>
         </div>
@@ -66,7 +67,7 @@ export function DashboardAIBrief() {
             {loading ? (
               <>
                 <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                Analyzing DB &amp; Logs...
+                Generating SOC Brief...
               </>
             ) : (
               <>
@@ -95,17 +96,12 @@ export function DashboardAIBrief() {
 
       {brief && (
         <div className="rounded-lg bg-slate-950/70 border border-slate-800/80 p-4 space-y-2">
-          <div className="text-xs text-slate-200 whitespace-pre-wrap leading-relaxed font-sans">
-            {brief}
-          </div>
+          <MarkdownRenderer content={brief} />
           {meta?.model && (
             <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500">
               <span className="flex items-center gap-1">
                 <ShieldAlert className="w-3 h-3 text-emerald-400" />
-                Role-scoped live database &amp; audit log snapshot
-              </span>
-              <span>
-                {meta.model} ({meta.keyUsed === 'FALLBACK' ? 'Fallback Key' : 'Primary Key'})
+                Role-scoped live operational &amp; threat intelligence brief
               </span>
             </div>
           )}

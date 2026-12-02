@@ -34,6 +34,7 @@ import Link from 'next/link';
 import { formatIST } from '@/lib/utils';
 import { WeekdayDatePicker } from '@/components/ui/WeekdayDatePicker';
 import { getWorkingDayDeadlineStatus } from '@/lib/datetime/working-days';
+import { MarkdownRenderer } from '@/components/ai/MarkdownRenderer';
 
 export default function AnalystTaskWorkbench() {
   const params = useParams();
@@ -704,7 +705,7 @@ export default function AnalystTaskWorkbench() {
           )}
 
           {aiBrief && (
-            <div className="p-4 rounded-lg bg-slate-950/80 border border-emerald-500/30 text-xs text-slate-200 whitespace-pre-wrap leading-relaxed">
+            <div className="p-4 rounded-lg bg-slate-950/80 border border-emerald-500/30 text-xs text-slate-200 leading-relaxed">
               <div className="flex items-center justify-between mb-2 pb-2 border-b border-slate-800">
                 <span className="font-semibold text-emerald-400 flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5" />
@@ -718,7 +719,7 @@ export default function AnalystTaskWorkbench() {
                   Dismiss
                 </button>
               </div>
-              {aiBrief}
+              <MarkdownRenderer content={aiBrief} />
             </div>
           )}
         </div>

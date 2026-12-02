@@ -10,8 +10,8 @@ import {
   Users2,
   FileText,
   RefreshCw,
-  Cpu,
 } from 'lucide-react';
+import { MarkdownRenderer } from '@/components/ai/MarkdownRenderer';
 
 interface ChatMessage {
   role: 'user' | 'assistant';
@@ -108,7 +108,7 @@ export default function AICopilotPage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-400 mb-1">
             <Bot className="w-4 h-4" />
-            Groq Live Intelligence & Operations Analyst
+            Live Threat Intelligence &amp; Operations Analyst
           </div>
           <h1 className="text-2xl font-extrabold text-white tracking-tight">ThreatLedger AI Copilot</h1>
           <p className="text-xs text-slate-400 mt-0.5">
@@ -155,7 +155,7 @@ export default function AICopilotPage() {
             <div className="p-3 rounded-full bg-emerald-950/50 border border-emerald-500/30 text-emerald-400">
               <Sparkles className="w-6 h-6" />
             </div>
-            <h2 className="text-sm font-bold text-white">Live Database & Log Intelligence Ready</h2>
+            <h2 className="text-sm font-bold text-white">ThreatLedger Intelligence &amp; Operations Ready</h2>
             <p className="text-xs leading-relaxed">
               Click any quick prompt above or ask a custom question below (for example: <em>&ldquo;Who exceeded their deadline?&rdquo;</em>, <em>&ldquo;What is Nowfal working on?&rdquo;</em>, or <em>&ldquo;Analyze silentransomgroup CVEs, malware and MITRE techniques&rdquo;</em>).
             </p>
@@ -175,14 +175,12 @@ export default function AICopilotPage() {
               >
                 <div className="flex items-center justify-between gap-4 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                   <span>{m.role === 'user' ? 'You' : 'ThreatLedger AI'}</span>
-                  {m.meta?.model && (
-                    <span className="inline-flex items-center gap-1 text-emerald-400 font-mono normal-case">
-                      <Cpu className="w-3 h-3" />
-                      {m.meta.model} ({m.meta.keyUsed})
-                    </span>
-                  )}
                 </div>
-                <div className="whitespace-pre-wrap font-sans">{m.content}</div>
+                {m.role === 'assistant' ? (
+                  <MarkdownRenderer content={m.content} />
+                ) : (
+                  <div className="whitespace-pre-wrap font-sans">{m.content}</div>
+                )}
               </div>
             </div>
           ))
@@ -192,7 +190,7 @@ export default function AICopilotPage() {
           <div className="flex justify-start">
             <div className="rounded-xl px-4 py-3 bg-slate-900/80 border border-slate-800 text-xs text-emerald-400 flex items-center gap-2">
               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              <span>Querying live PostgreSQL data & generating Groq analysis...</span>
+              <span>Analyzing threat intelligence &amp; operational status...</span>
             </div>
           </div>
         )}
