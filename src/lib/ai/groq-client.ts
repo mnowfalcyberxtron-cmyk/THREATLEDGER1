@@ -6,7 +6,7 @@ export interface GroqMessage {
 export interface GroqCompletionResult {
   content: string;
   model: string;
-  keyUsed: 'PRIMARY' | 'FALLBACK';
+  keyUsed: 'PRIMARY' | 'FALLBACK' | 'FALLBACK_2';
   usage?: {
     prompt_tokens?: number;
     completion_tokens?: number;
@@ -63,8 +63,9 @@ export async function callGroqWithFailover(
 ): Promise<GroqCompletionResult> {
   const primaryKey = process.env.GROQ_API_KEY?.trim();
   const fallbackKey = process.env.GROQ_API_KEY_FALLBACK?.trim();
+  const fallbackKey2 = process.env.GROQ_API_KEY_FALLBACK_2?.trim();
 
-  if (!primaryKey && !fallbackKey) {
+  if (!primaryKey && !fallbackKey && !fallbackKey2) {
     throw new Error('GROQ_API_KEY is not configured in environment variables.');
   }
 
@@ -73,9 +74,10 @@ export async function callGroqWithFailover(
   const temperature = options?.temperature ?? 0.2;
   const maxTokens = options?.maxTokens ?? 4096;
 
-  const keys: Array<{ label: 'PRIMARY' | 'FALLBACK'; value: string }> = [];
+  const keys: Array<{ label: 'PRIMARY' | 'FALLBACK' | 'FALLBACK_2'; value: string }> = [];
   if (primaryKey) keys.push({ label: 'PRIMARY', value: primaryKey });
   if (fallbackKey) keys.push({ label: 'FALLBACK', value: fallbackKey });
+  if (fallbackKey2) keys.push({ label: 'FALLBACK_2', value: fallbackKey2 });
 
   let lastError = 'Unknown Groq API error';
 
