@@ -14,6 +14,43 @@ function fmtIST(date: Date | null | undefined): string | null {
   return `${IST_FORMATTER.format(date)} IST`;
 }
 
+const MONTH_NAMES: Record<string, number> = {
+  january: 1, jan: 1,
+  february: 2, feb: 2,
+  march: 3, mar: 3,
+  april: 4, apr: 4,
+  may: 5,
+  june: 6, jun: 6,
+  july: 7, jul: 7,
+  august: 8, aug: 8,
+  september: 9, sep: 9, sept: 9,
+  october: 10, oct: 10,
+  november: 11, nov: 11,
+  december: 12, dec: 12,
+};
+
+function extractRequestedYearMonth(userQuery: string, now: Date): string | null {
+  const q = userQuery.toLowerCase();
+  const explicit = q.match(/\b(202\d)-(0[1-9]|1[0-2])\b/);
+  if (explicit) return `${explicit[1]}-${explicit[2]}`;
+
+  for (const [name, monthNum] of Object.entries(MONTH_NAMES)) {
+    const re = new RegExp(`\\b${name}(?:\\s+(202\\d))?\\b`, 'i');
+    const m = q.match(re);
+    if (m) {
+      const currentYear = Number(getISTDiscoveryMonth(now).slice(0, 4));
+      const currentMonthNum = Number(getISTDiscoveryMonth(now).slice(5, 7));
+      const year = m[1]
+        ? Number(m[1])
+        : monthNum > currentMonthNum
+        ? currentYear - 1
+        : currentYear;
+      return `${year}-${String(monthNum).padStart(2, '0')}`;
+    }
+  }
+  return null;
+}
+
 /**
  * Builds a role-scoped, read-only snapshot of ThreatLedger's database & logs
  * for the Groq AI Copilot. Never includes passwords, API keys, or encrypted secrets.
@@ -208,23 +245,76 @@ export async function buildCopilotContext(
     };
   }
 
+  const requestedYearMonth = extractRequestedYearMonth(userQuery, now);
+
   // 3. Threat Actor, CVE, Malware/Tools, MITRE ATT&CK & Victim Intelligence
-  const [totalGroups, newlyListedThisMonth, totalVictims, topSectors, topCountries, groupsWithIntel, recentVictims] =
-    await Promise.all([
-      prisma.ransomwareGroup.count(),
-      prisma.ransomwareGroup.findMany({
-        where: { discoveryMonth: currentMonth },
-        select: {
-          name: true,
-          victimCount: true,
-          source: true,
-          firstClaimAt: true,
-          status: true,
-        },
-        orderBy: { victimCount: 'desc' },
-        take: 25,
-      }),
-      prisma.victim.count(),
+  const [
+    totalGroups,
+    newlyListedThisMonth,
+    recentMonthlyDiscoveries,
+    requestedMonthGroups,
+    totalVictims,
+    topSectors,
+    topCountries,
+    groupsWithIntel,
+    recentVictims,
+  ] = await Promise.all([
+    prisma.ransomwareGroup.count(),
+    prisma.ransomwareGroup.findMany({
+      where: { discoveryMonth: currentMonth },
+      select: {
+        name: true,
+        victimCount: true,
+        source: true,
+        firstClaimAt: true,
+        status: true,
+      },
+      orderBy: { victimCount: 'desc' },
+      take: 25,
+    }),
+    prisma.ransomwareGroup.findMany({
+      where: {
+        discoveryMonth: { not: null },
+      },
+      select: {
+        name: true,
+        discoveryMonth: true,
+        discoveryStatus: true,
+        victimCount: true,
+        source: true,
+        firstClaimAt: true,
+        status: true,
+      },
+      orderBy: [{ discoveryMonth: 'desc' }, { victimCount: 'desc' }],
+      take: 80,
+    }),
+    requestedYearMonth
+      ? (() => {
+          const [yr, mo] = requestedYearMonth.split('-').map(Number);
+          const startUtc = new Date(Date.UTC(yr, mo - 1, 1) - 5.5 * 3600 * 1000);
+          const endUtc = new Date(Date.UTC(yr, mo, 1) - 5.5 * 3600 * 1000);
+          return prisma.ransomwareGroup.findMany({
+            where: {
+              OR: [
+                { discoveryMonth: requestedYearMonth },
+                { firstClaimAt: { gte: startUtc, lt: endUtc } },
+              ],
+            },
+            select: {
+              name: true,
+              discoveryMonth: true,
+              discoveryStatus: true,
+              victimCount: true,
+              source: true,
+              firstClaimAt: true,
+              status: true,
+            },
+            orderBy: { victimCount: 'desc' },
+            take: 50,
+          });
+        })()
+      : Promise.resolve([]),
+    prisma.victim.count(),
       prisma.victim.groupBy({
         by: ['sector'],
         where: { sector: { not: null } },
@@ -314,6 +404,33 @@ export async function buildCopilotContext(
         firstClaimAt: fmtIST(g.firstClaimAt),
         status: g.status,
       })),
+      newlyEmergedByRecentMonths: recentMonthlyDiscoveries.reduce((acc, g) => {
+        const key = g.discoveryMonth || 'unknown';
+        if (!acc[key]) acc[key] = [];
+        if (acc[key].length < 20) {
+          acc[key].push({
+            name: g.name,
+            victimCount: g.victimCount,
+            discoveryStatus: g.discoveryStatus,
+            firstClaimAt: fmtIST(g.firstClaimAt),
+            status: g.status,
+          });
+        }
+        return acc;
+      }, {} as Record<string, any[]>),
+      ...(requestedYearMonth
+        ? {
+            requestedMonthFilter: requestedYearMonth,
+            requestedMonthDiscoveredGroups: requestedMonthGroups.map((g) => ({
+              name: g.name,
+              discoveryMonth: g.discoveryMonth,
+              discoveryStatus: g.discoveryStatus,
+              victimCount: g.victimCount,
+              firstClaimAt: fmtIST(g.firstClaimAt),
+              status: g.status,
+            })),
+          }
+        : {}),
       topTargetedSectors: topSectors.map((s) => ({ sector: s.sector, count: s._count.sector })),
       topTargetedCountries: topCountries.map((c) => ({ country: c.country, count: c._count.country })),
       enrichedGroupsWithTTPsCVEsTools: groupsWithIntel.map((g) => ({
