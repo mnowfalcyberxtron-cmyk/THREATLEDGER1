@@ -37,6 +37,7 @@ interface TeamMember {
 
 export default function TeamManagementPage() {
   const [members, setMembers] = useState<TeamMember[]>([]);
+  const [pendingInvitations, setPendingInvitations] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,12 +52,19 @@ export default function TeamManagementPage() {
   async function loadTeam() {
     setLoading(true);
     try {
-      const res = await fetch('/api/team/members');
+      const [res, invRes] = await Promise.all([
+        fetch('/api/team/members'),
+        fetch('/api/team/invite'),
+      ]);
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || 'Failed to load team directory');
       } else {
         setMembers(data.members || []);
+      }
+      if (invRes.ok) {
+        const invData = await invRes.json();
+        setPendingInvitations(invData.invitations || []);
       }
     } catch {
       setError('Connection failure while loading team directory.');
@@ -64,6 +72,21 @@ export default function TeamManagementPage() {
       setLoading(false);
     }
   }
+
+  const handleRevokeInvite = async (id: string, email: string) => {
+    if (!confirm(`Revoke pending invitation for ${email}?`)) return;
+    try {
+      const res = await fetch(`/api/team/invite?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || 'Failed to revoke invitation.');
+      } else {
+        loadTeam();
+      }
+    } catch {
+      alert('Network error revoking invitation.');
+    }
+  };
 
   useEffect(() => {
     loadTeam();
@@ -290,6 +313,49 @@ export default function TeamManagementPage() {
           </div>
         )}
       </div>
+
+      {/* Pending Invitations */}
+      {pendingInvitations.length > 0 && (
+        <div className="bg-[#0a101f] border border-slate-800 rounded-xl overflow-hidden shadow-sm">
+          <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between text-xs">
+            <span className="font-bold text-white flex items-center gap-2">
+              <Mail className="w-4 h-4 text-amber-400" />
+              Pending Invitations ({pendingInvitations.length})
+            </span>
+            <span className="text-slate-500">Single-use 7-day registration links</span>
+          </div>
+          <div className="divide-y divide-slate-800/60">
+            {pendingInvitations.map((inv) => (
+              <div key={inv.id} className="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                <div>
+                  <span className="font-bold text-white">{inv.email}</span>
+                  <span className="ml-2 px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-emerald-400">
+                    {inv.role}
+                  </span>
+                  <span className="block text-[10px] text-slate-500 mt-0.5">
+                    Expires: {formatIST(inv.expiresAt)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => copyToClipboard(inv.inviteLink)}
+                    className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-[11px] flex items-center gap-1"
+                  >
+                    <Copy className="w-3 h-3" />
+                    <span>Copy Link</span>
+                  </button>
+                  <button
+                    onClick={() => handleRevokeInvite(inv.id, inv.email)}
+                    className="px-2.5 py-1 rounded bg-rose-950/60 hover:bg-rose-900/80 border border-rose-500/30 text-rose-300 font-semibold text-[11px]"
+                  >
+                    Revoke
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Invite Modal */}
       {showInviteModal && (
