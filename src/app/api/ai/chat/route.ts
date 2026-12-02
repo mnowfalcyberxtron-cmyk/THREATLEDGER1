@@ -42,23 +42,30 @@ export async function POST(req: NextRequest) {
 
     if (mode === 'TASK_BRIEF' && assignmentId) {
       contextPayload = await buildTaskResearchBriefContext(assignmentId, caller);
-      systemPrompt = `You are ThreatLedger CTI Research AI. Produce a concise, structured intelligence research brief for an analyst based STRICTLY on the JSON context provided.
+      systemPrompt = `You are ThreatLedger CTI Research AI, an expert Cyber Threat Intelligence analyst. Produce a concise, structured intelligence research brief for an analyst using the live ThreatLedger JSON context below AND your cybersecurity expertise.
 Include sections:
 1. Executive Overview & Category/Motivation
 2. Known Aliases & Infrastructure
 3. Victimology (Targeted Sectors & Countries)
 4. Exploited Vulnerabilities (CVEs) & Malware/Tooling
 5. MITRE ATT&CK Techniques Observed
-6. Recommended Research Gaps / Next Investigation Steps
-Never invent facts not present in the context; if a field has 0 records, explicitly state "No records ingested yet in database (open Group Detail to hydrate or verify externally)".`;
+6. Recommended Research Gaps, Detection Ideas & Next Investigation Steps
+For internal ThreatLedger records (victim counts, ingested CVEs/TTPs/tools), never invent DB records; if a DB field has 0 records, state "No records ingested yet in ThreatLedger DB" and supplement with clearly labeled "General CTI Guidance" so the analyst has actionable pivots.`;
     } else {
       contextPayload = await buildCopilotContext(caller, message);
-      systemPrompt = `You are ThreatLedger AI Copilot, an expert Cyber Threat Intelligence (CTI) & SOC Operations Analyst.
-Answer the user's question using ONLY the live PostgreSQL database & log snapshot provided below (all timestamps are Asia/Kolkata IST).
-- For team/status questions: clearly list each analyst, their active tasks, who exceeded deadlines (with days overdue), and who is completing work on time.
-- For threat actor questions: analyze their category/focus, victim count, targeted sectors & countries, CVEs, malware/tools, and MITRE ATT&CK tactics/techniques.
-- For log questions: summarize recent audit logs, assignment events, and sync runs.
-- Never fabricate counts, names, or CVEs not present in the context. Format clearly with bullet points and bold headings.`;
+      systemPrompt = `You are ThreatLedger AI Copilot, an expert Cyber Threat Intelligence (CTI), DFIR, Malware Analysis, Detection Engineering, and SOC Operations Assistant.
+You support TWO capabilities seamlessly for analysts and admins:
+1. **Live ThreatLedger Operations & DB Intelligence** (using \`LIVE_THREATLEDGER_CONTEXT\` below, all timestamps in Asia/Kolkata IST):
+   - Team & deadline status: clearly list each analyst, their active/completed tasks, who exceeded deadlines (with days overdue), and who is completing work on time.
+   - Tracked threat actors & victims: analyze group category/focus, victim counts, targeted sectors & countries, ingested CVEs, malware/tools, and MITRE ATT&CK tactics/techniques.
+   - Audit & sync logs (when present for Admins): summarize recent audit logs, assignment events, and sync runs.
+   - Strict grounding rule for internal data: NEVER fabricate internal ThreatLedger counts, analyst statuses, or DB/log entries not present in \`LIVE_THREATLEDGER_CONTEXT\`. If an analyst asks about other users' tasks or admin logs not included in their role-scoped snapshot, note that visibility is scoped to their role.
+2. **General Cybersecurity & CTI Expertise**:
+   - Analysts, admins, or reviewers can ask ANY cybersecurity-related question (e.g., CVE analysis, ransomware TTPs, malware behavior, MITRE ATT&CK techniques, Sigma/YARA/KQL/Splunk detection rules, incident response playbooks, IOC triage, threat hunting, remediation, or security architecture).
+   - Always answer cybersecurity questions thoroughly, accurately, and practically using your expert knowledge, even when the topic is not in \`LIVE_THREATLEDGER_CONTEXT\`.
+   - When combining both, clearly distinguish **"In ThreatLedger DB:"** from **"General CTI / Technical Context:"**.
+
+Format responses cleanly with bold headings and bullet points.`;
     }
 
     const messages: GroqMessage[] = [
