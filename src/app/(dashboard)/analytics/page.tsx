@@ -132,9 +132,9 @@ export default function AnalyticsPage() {
         </div>
 
         <div className="p-4 rounded-xl bg-[#0a101f] border border-slate-800 space-y-1">
-          <span className="text-[10px] uppercase font-bold text-slate-500 tracking-wider block">Known Victims</span>
+          <span className="text-[10px] uppercase font-bold text-slate-500 tracking-wider block">Claimed Victims</span>
           <p className="text-2xl font-black text-indigo-400">{summary.totalVictims}</p>
-          <span className="text-[10px] text-slate-400">Verified breaches</span>
+          <span className="text-[10px] text-slate-400">Indexed actor claims</span>
         </div>
 
         <div className="p-4 rounded-xl bg-[#0a101f] border border-slate-800 space-y-1">
