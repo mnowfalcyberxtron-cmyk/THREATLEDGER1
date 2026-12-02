@@ -15,7 +15,8 @@ export interface GroqCompletionResult {
 }
 
 const GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions';
-const DEFAULT_MODEL = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
+const DEFAULT_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
+const FALLBACK_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'];
 
 async function invokeGroq(
   apiKey: string,
@@ -67,39 +68,38 @@ export async function callGroqWithFailover(
     throw new Error('GROQ_API_KEY is not configured in environment variables.');
   }
 
-  const model = options?.model || DEFAULT_MODEL;
+  const primaryModel = options?.model || DEFAULT_MODEL;
+  const candidateModels = Array.from(new Set([primaryModel, ...FALLBACK_MODELS]));
   const temperature = options?.temperature ?? 0.2;
-  const maxTokens = options?.maxTokens ?? 2048;
+  const maxTokens = options?.maxTokens ?? 4096;
 
-  if (primaryKey) {
-    try {
-      const primaryRes = await invokeGroq(primaryKey, messages, model, temperature, maxTokens);
-      if (primaryRes.ok && primaryRes.data?.choices?.[0]?.message?.content) {
-        return {
-          content: primaryRes.data.choices[0].message.content,
-          model: primaryRes.data.model || model,
-          keyUsed: 'PRIMARY',
-          usage: primaryRes.data.usage,
-        };
+  const keys: Array<{ label: 'PRIMARY' | 'FALLBACK'; value: string }> = [];
+  if (primaryKey) keys.push({ label: 'PRIMARY', value: primaryKey });
+  if (fallbackKey) keys.push({ label: 'FALLBACK', value: fallbackKey });
+
+  let lastError = 'Unknown Groq API error';
+
+  for (const model of candidateModels) {
+    for (const key of keys) {
+      try {
+        const res = await invokeGroq(key.value, messages, model, temperature, maxTokens);
+        const content = res.data?.choices?.[0]?.message?.content?.trim();
+        if (res.ok && content) {
+          return {
+            content,
+            model: res.data.model || model,
+            keyUsed: key.label,
+            usage: res.data.usage,
+          };
+        }
+        lastError = `${key.label} (${model}) HTTP ${res.status}: ${res.errorText || 'Empty response'}`;
+        console.warn(`[Groq] ${lastError}`);
+      } catch (err: any) {
+        lastError = `${key.label} (${model}) error: ${err?.message || err}`;
+        console.warn(`[Groq] ${lastError}`);
       }
-      console.warn(`[Groq] Primary key failed (HTTP ${primaryRes.status}), attempting fallback key...`);
-    } catch (err: any) {
-      console.warn('[Groq] Primary key network/timeout error, attempting fallback key:', err?.message || err);
     }
   }
 
-  if (fallbackKey) {
-    const fallbackRes = await invokeGroq(fallbackKey, messages, model, temperature, maxTokens);
-    if (fallbackRes.ok && fallbackRes.data?.choices?.[0]?.message?.content) {
-      return {
-        content: fallbackRes.data.choices[0].message.content,
-        model: fallbackRes.data.model || model,
-        keyUsed: 'FALLBACK',
-        usage: fallbackRes.data.usage,
-      };
-    }
-    throw new Error(`Groq fallback key failed (HTTP ${fallbackRes.status}): ${fallbackRes.errorText || 'Unknown error'}`);
-  }
-
-  throw new Error('Primary Groq API key failed and no fallback key is configured.');
+  throw new Error(`All Groq keys and models failed. Last error: ${lastError}`);
 }

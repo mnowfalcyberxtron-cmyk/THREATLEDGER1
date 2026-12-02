@@ -79,7 +79,7 @@ Format responses cleanly with bold headings and bullet points.`;
 
     const result = await callGroqWithFailover(messages, {
       temperature: 0.2,
-      maxTokens: 2048,
+      maxTokens: 4096,
     });
 
     return NextResponse.json({
