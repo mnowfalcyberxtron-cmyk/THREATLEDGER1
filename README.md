@@ -1,42 +1,28 @@
-# ThreatLedger v2.0 — Enterprise Cyber Threat Intelligence (CTI) Monitoring Platform
+# ThreatLedger — Enterprise Cyber Threat Intelligence (CTI) Monitoring Platform
 
-[![Version](https://img.shields.io/badge/Version-2.0-10B981)](https://threatledger.vercel.app)
 [![Next.js 16](https://img.shields.io/badge/Next.js-16.4.6-black?logo=next.js)](https://nextjs.org/)
 [![Turbopack](https://img.shields.io/badge/Turbopack-Ready-blueviolet)](https://turbo.build/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue?logo=typescript)](https://www.typescriptlang.org/)
 [![Tailwind CSS 4](https://img.shields.io/badge/TailwindCSS-v4-06B6D4?logo=tailwindcss)](https://tailwindcss.com/)
 [![Prisma 7](https://img.shields.io/badge/Prisma-7.10-2D3748?logo=prisma)](https://www.prisma.io/)
-[![Cloudflare R2](https://img.shields.io/badge/Cloudflare_R2-Private_Storage-F38020?logo=cloudflare)](https://developers.cloudflare.com/r2/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Prisma_PG-336791?logo=postgresql)](https://www.postgresql.org/)
 
-ThreatLedger is an enterprise Cyber Threat Intelligence (CTI) monitoring, analyst operations, and AI-assisted SOC command platform. Designed for commercial SOCs, incident response teams, and threat research units, ThreatLedger automates continuous surveillance of ransomware syndicates, coordinates analyst investigations with working-day deadlines and standardized checklists, manages multi-version deliverables in private Cloudflare R2 storage, and provides role-scoped AI intelligence briefings.
-
----
-
-## 🆕 What's New in v2.0
-
-- **ThreatLedger AI Copilot (`/ai-assistant`)**: Interactive CTI & SOC operations assistant with role-scoped live database & log visibility (`ADMIN`/`SUPER_ADMIN` see full team metrics and audit/sync logs; `ANALYST` sees own tasks + full threat intelligence), plus full support for general cybersecurity, CVE, MITRE ATT&CK, DFIR, and detection-engineering queries.
-- **One-Click Executive SOC Brief (`/dashboard`)**: Generates real-time operational and threat landscape summaries directly from the command center.
-- **AI Research Brief Helper (`/my-tasks/[id]`)**: Synthesizes group profile, victimology, exploited CVEs, malware/tooling, MITRE ATT&CK techniques, and investigation pivots inside the analyst workbench.
-- **Multi-Key & Multi-Model AI Failover**: Automatic failover across primary and fallback API keys and candidate models with compact token-budget management.
-- **Analyst Self-Assignment**: Analysts can self-assign unallocated threat groups with automatic **2-working-day** deadline calculation and automated reviewer email notification.
-- **Working-Day Deadline Engine**: Strict Monday–Friday deadline enforcement (`11:59 PM IST`), working-day reminders (`2 days before`, `1 day before`, `due date at 9:00 AM IST`), and deadline versioning.
-- **Full Claimed Victim Hydration**: Automatic synchronization and pagination of full claimed victim inventories per group, with accurate `Claimed Victims / Indexed actor claims` labeling.
-- **Team Invite Management**: Revoke pending invitations and issue fresh invite links cleanly from Team Management.
+ThreatLedger is a Cyber Threat Intelligence (CTI) monitoring, analyst operations, and AI-assisted SOC command platform. Built with Next.js App Router, Prisma + PostgreSQL, and TypeScript, it automates surveillance of ransomware groups, coordinates analyst investigations with working-day deadlines and standardized checklists, manages report deliverables and supporting evidence, and provides role-scoped AI briefings.
 
 ---
 
-## 🛡️ Core Architectural Pillars & Compliance Standards
+## 🛡️ Core Architecture & Governance
 
-### 1. Section 31 Compliance — Physical MIME Document Delivery
-- **Strict Prohibition on Link Substitution:** When an analyst submits an intelligence report for formal evaluation, ThreatLedger's serverless dispatch engine fetches the exact binary bytes from private Cloudflare R2 storage and packages the physical document as a MIME attachment.
-- Public URLs, expiring links, or external hosting proxies are forbidden for report delivery dispatches.
+### 1. Physical MIME Report Delivery & Gmail Archive
+- **Direct Attachment Dispatch:** When an analyst submits a research report, ThreatLedger fetches the binary file from storage (Cloudflare R2, Supabase staging, or secure local staging) and dispatches it as a physical MIME email attachment via Nodemailer/SMTP.
+- **Configurable Sender & Templates:** Supports Gmail SMTP (`GMAIL_SENDER_EMAIL`, `GMAIL_APP_PASSWORD`) as well as custom SMTP/Resend transport, with encrypted credential storage (`APP_ENCRYPTION_KEY`) and editable email templates in Admin Settings.
 
-### 2. Section 35 Decoupling — Submission ≠ Approval
-- **Cryptographic Separation of Roles:** An analyst submitting an intelligence deliverable is structurally prevented from approving their own research.
-- Dedicated reviewer queues track independent evaluation verdicts (`APPROVED`, `CHANGES_REQUESTED`, `REJECTED`) with separate timestamps (`submittedAt` vs `approvedAt`), designated reviewers (`reviewedById`), and version progression history.
+### 2. Decoupled Submission & Independent Review
+- **Separation of Roles:** Analysts submitting a deliverable cannot approve their own work.
+- **Reviewer Queue (`/review-queue`):** Tracks independent verdicts (`APPROVED`, `CHANGES_REQUESTED`, `REJECTED`), `submittedAt` vs `approvedAt` timestamps, designated reviewers, and report version progression.
 
-### 3. Section 26 — Standardized 15-Point Research Checklist
-Every assigned syndicate investigation enforces a standardized quality control workflow:
+### 3. Standardized 15-Point Research Checklist
+Every assigned group investigation enforces a 15-point CTI checklist (`NOT_APPLICABLE` items require documented justification):
 1. Threat Syndicate Overview & Origins
 2. Ransomware Family Lineage & Variants
 3. MITRE ATT&CK TTP Mapping
@@ -52,27 +38,43 @@ Every assigned syndicate investigation enforces a standardized quality control w
 13. Indicators of Compromise (IOCs) Curation
 14. Defensive Detection Rules (YARA / Sigma)
 15. Remediation & Hardening Guidance
-*Items marked as `NOT_APPLICABLE` require mandatory documented operational justification.*
 
 ### 4. Regional Standard — Asia/Kolkata (IST, UTC+5:30)
-- All user-facing clocks, audit logs, and calendar boundaries are synchronized to `Asia/Kolkata`.
-- "Newly Detected" syndicates are determined by calendar month boundaries evaluated in Indian Standard Time (1st of month at 00:00:00 IST to last day of month at 23:59:59 IST).
+- User-facing timestamps, audit logs, working-day deadlines (`11:59 PM IST`), and monthly discovery boundaries are evaluated in `Asia/Kolkata`.
 
 ---
 
-## ⚡ Feature Matrix
+## ⚡ Implemented Modules & Routes
 
-| Domain | Capabilities |
-| :--- | :--- |
-| **AI Copilot & Briefings** | `/ai-assistant` interactive copilot with Markdown rendering, `/dashboard` Executive SOC Brief, `/my-tasks/[id]` AI Research Brief, role-scoped live DB/log context (past, current & future months), and general CTI Q&A. |
-| **Intelligence Feeds** | Continuous ingestion from `https://api-pro.ransomware.live` (`X-API-KEY`) and GitHub upstream monitoring (`JMousqueton/ransomware.live`). Baseline sync prevents false positives on first run. |
-| **Multi-Source Discovery** | Multi-source threat actor correlation with **isMalicious API** (`DERIVED_OR_MIRRORED`), **RansomWatch Historical Archive** (`HISTORICAL_ARCHIVE`, read-only 2021–2026), and Ransomware.live PRO. Strict decoupling of `firstClaimAt` vs `firstObservedAt`. |
-| **Syndicate Profiles** | Comprehensive dossiers featuring full claimed victim counts and rosters, active/inactive states, known aliases, MITRE TTPs, CVEs, tools, Source Intelligence observation provenance, and merge protocols. |
-| **Analyst Operations** | Bulk, individual, and analyst self-assignment task allocation with batch IDs, strict Mon–Fri working-day deadlines, interactive 15-point quality checklist, and two-way notes (shared vs Admin-private). |
-| **Private Object Storage** | Direct browser-to-R2 presigned upload architecture (bypassing Vercel request limits), short-lived download authorization (900s TTL), and progressive quota monitoring (70% notice, 85% warning, 95% hard-block). |
-| **Supporting Evidence** | Dedicated private repository for victim datasets, screenshots, network graphs, and raw PCAP/IOC files with SHA-256 fingerprinting. |
-| **Quality Governance** | Reviewer Sign-off Queue, version progression (`v1`, `v2`, etc.), revision feedback channels, team invite revocation, and immutable append-only audit trail. |
-| **Analytics & Telemetry** | Monthly discovery trends, claimed victim industry sector breakdowns, country spread, analyst throughput metrics, and RFC 4180 CSV/JSON export engine. |
+| Route | Role Scope | Capabilities |
+| :--- | :--- | :--- |
+| `/dashboard` | All | CTI command center with live group/victim/task metrics and one-click **AI Executive SOC Brief**. |
+| `/ai-assistant` | All | **ThreatLedger AI Copilot** with formatted Markdown output, multi-key/model failover, role-scoped live DB & log context (past, current & future months), and general cybersecurity Q&A. |
+| `/discovery` | All | Multi-source threat actor correlation across Ransomware.live PRO, isMalicious, and RansomWatch historical archive with verification workflow. |
+| `/monitoring` | All | Live ransomware group surveillance and sync triggers. |
+| `/newly-detected` | All | Newly emerged threat groups filtered by IST calendar month. |
+| `/groups` & `/groups/[id]` | All | Group profiles with full claimed victim rosters, aliases, MITRE ATT&CK TTPs, CVEs, tools/malware, source intelligence, and group merge. |
+| `/victims` | All | Claimed victim telemetry with sector, country, and `Attacker Claim` vs `Verified Incident` lineage. |
+| `/assignments` | Admin | Bulk and individual task allocation with strict Monday–Friday working-day deadlines. |
+| `/my-tasks` & `/my-tasks/[id]` | All | Analyst workbench with **self-assignment** (automatic 2-working-day deadline + reviewer email notification), **AI Research Brief**, 15-point checklist, report/evidence uploads, and notes. |
+| `/team` | Admin | Member management, role assignment, and pending invitation creation/revocation. |
+| `/review-queue` | Admin | Independent QA sign-off queue for submitted analyst deliverables. |
+| `/evidence` | All | Supporting evidence repository with upload verification and quota checks. |
+| `/notifications` | All | In-app operational alerts and deadline reminders. |
+| `/analytics` | All | Monthly trends, sector/country breakdowns, claimed victim counts, analyst throughput, and CSV/JSON export (`/api/analytics/export`). |
+| `/source-monitor` | All | Upstream feed health monitoring. |
+| `/sync-history` | Admin | Synchronization run logs and error diagnostics. |
+| `/audit-logs` | Admin | Immutable append-only audit trail. |
+| `/settings` | Admin | Storage, Gmail/SMTP, intelligence feed credentials, and legacy weekend deadline resolution. |
+
+---
+
+## 🔍 Multi-Source Threat Actor Discovery & Lineage
+
+- **Ransomware.live API PRO (`INDEPENDENT`):** Primary live feed (`RANSOMWARE_LIVE_API_KEY`).
+- **isMalicious (`DERIVED_OR_MIRRORED`):** Authenticated via `X-API-KEY: Base64(apiKey:apiSecret)` with AES-256-GCM encrypted credential storage; never double-counted as an independent discovery.
+- **RansomWatch Historical Archive (`HISTORICAL_ARCHIVE`):** Controlled one-time import of archival records (`2021–2026`), isolated from live monthly discovery counts.
+- **Distinct Date Architecture:** Strictly separates `firstClaimAt` (earliest public extortion claim), `firstObservedAt` (first ingested by ThreatLedger), and `importedAt` (archival import).
 
 ---
 
@@ -80,108 +82,77 @@ Every assigned syndicate investigation enforces a standardized quality control w
 
 ### 1. Prerequisites
 - Node.js `v20+` or `v22+`
-- PostgreSQL database (or Supabase project)
-- Cloudflare R2 bucket (optional for local mock testing)
+- PostgreSQL database
 
 ### 2. Installation
 ```bash
 git clone <repository_url>
-cd threatledger
+cd THREATLEDGER1
 npm install
 ```
 
 ### 3. Environment Configuration
-Create a `.env` file in the project root:
+Create a `.env` file in the project root with the variables used by the application:
+
 ```env
-# Application
-NODE_ENV=development
-NEXT_PUBLIC_APP_URL=http://localhost:3000
+# Base URL
+NEXT_PUBLIC_APP_URL="http://localhost:3000"
 
-# PostgreSQL / Supabase
-DATABASE_URL="postgresql://postgres:[PASSWORD]@[HOST]:6543/postgres?pgbouncer=true"
-DIRECT_URL="postgresql://postgres:[PASSWORD]@[HOST]:5432/postgres"
+# PostgreSQL Connection (Prisma)
+DATABASE_URL="postgresql://user:password@127.0.0.1:5432/threatledger?schema=threatledger"
 
-# Security & Authentication
+# Security & Auth
 APP_ENCRYPTION_KEY="64-hex-char-aes-256-gcm-key"
-JWT_SECRET="generate-a-strong-random-64-char-string"
+JWT_SECRET="strong-random-64-char-jwt-secret"
 
-# Threat Intelligence APIs
+# Threat Intelligence Feeds
 RANSOMWARE_LIVE_API_KEY="your_ransomware_live_api_key"
 RANSOMWARE_LIVE_BASE_URL="https://api-pro.ransomware.live"
 ISMALICIOUS_API_KEY="your_ismalicious_api_key"
 ISMALICIOUS_API_SECRET="your_ismalicious_api_secret"
 ISMALICIOUS_BASE_URL="https://api.ismalicious.com"
-GITHUB_TOKEN="your_github_personal_access_token"
 
-# AI Copilot (Groq Primary + Fallbacks)
+# AI Copilot (Primary + Fallbacks)
 GROQ_API_KEY="your_groq_primary_api_key"
 GROQ_API_KEY_FALLBACK="your_groq_fallback_api_key_1"
 GROQ_API_KEY_FALLBACK_2="your_groq_fallback_api_key_2"
 
-# Cloudflare R2 Storage (Direct-to-R2)
-R2_ACCOUNT_ID="your_cloudflare_account_id"
-R2_ACCESS_KEY_ID="your_r2_access_key_id"
-R2_SECRET_ACCESS_KEY="your_r2_secret_access_key"
-R2_BUCKET_NAME="threatledger-storage"
-R2_ENDPOINT="https://<account_id>.r2.cloudflarestorage.com"
-
-# Email Delivery (SMTP / Gmail / Resend)
+# Email Delivery (Gmail SMTP)
 GMAIL_SENDER_EMAIL="your_sender@gmail.com"
 GMAIL_APP_PASSWORD="your_gmail_app_password"
-SMTP_HOST="smtp.resend.com"
-SMTP_PORT=587
-SMTP_USER="resend"
-SMTP_PASSWORD="re_your_resend_api_key"
-SMTP_FROM="ThreatLedger CTI <notifications@yourdomain.com>"
-RESEND_API_KEY="re_your_resend_api_key"
 ```
 
-### 4. Database Setup & Prisma Client
+Optional environment variables supported by specific modules:
+- **GitHub Feed Monitoring:** `GITHUB_TOKEN` / `GITHUB_API_TOKEN`, `GITHUB_MONITOR_REPO`
+- **Cloudflare R2 Storage:** `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, `R2_ENDPOINT`
+- **Supabase Staging Storage:** `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_TEMP_BUCKET`
+- **Custom SMTP / Resend:** `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `RESEND_API_KEY`
+- **AI Model Override & Cron:** `GROQ_MODEL`, `CRON_SECRET`, `GMAIL_ENCRYPTION_KEY`
+
+### 4. Database Setup & Development Server
 ```bash
 npx prisma generate
 npx prisma db push
-```
-
-### 5. Launch Development Server
-```bash
 npm run dev
 ```
-Open [http://localhost:3000](http://localhost:3000) in your browser.
-- If first run: navigate to `/setup` to bootstrap the initial Super Admin account.
+Open [http://localhost:3000](http://localhost:3000) (navigate to `/setup` on first run to create the initial Super Admin account).
 
-### 6. Automated Test Suite
+### 5. Verification & Automated Test Suite
 ```bash
+npx tsc --noEmit
 npm test
 ```
-Executes **63 automated tests across 25 suites** covering all operational phases:
-- Phase 1: Security, Bcrypt, Invites, RBAC, Asia/Kolkata formatting
-- Phase 2: Monthly discovery boundaries, baseline engine, group merge
-- Phase 3: 15-point checklist, Section 34/35 governance, private notes
-- Phase 4: R2 object keys, extension validation, Section 35 decoupling
-- Phase 5: Branded email templates, Section 31 MIME buffer attachment delivery, idempotency
-- Phase 6: Monthly trends, RFC 4180 CSV export escaping, quota alerts
-- Phase 7: Quota engine tiers (70/85/95%), capacity overflow protection, 900s TTL
-- Phase 9: Working-day deadline management & official logo integration
-- Multi-Source Discovery: isMalicious Base64 auth, AES-256-GCM vault, IST month boundaries, RansomWatch historical archive isolation, distinct date architecture
-
----
-
-## 🔍 Multi-Source Threat Actor Discovery & Lineage Architecture
-
-ThreatLedger implements an auditable multi-source discovery framework with strict date decoupling and source-lineage transparency:
-
-### 1. Distinct Date Architecture (Eliminating Shared Timestamps)
-- **First Public Claim (`firstClaimAt`):** The earliest documented public victim extortion claim made by the threat actor according to upstream feeds. Preserved independently; missing timestamps remain `NULL`.
-- **First Observed by ThreatLedger (`firstObservedAt`):** The exact timestamp when ThreatLedger first ingested the actor. Recorded once and never overwritten during subsequent synchronizations.
-- **Import Timestamp (`importedAt`):** Distinguishes archival data ingestion from live discoveries.
-
-### 2. Source Lineage & Independence Rules
-- **Ransomware.live API PRO:** Primary live feed (`INDEPENDENT`).
-- **isMalicious Ransomware Intelligence:** Authenticated via server-generated `X-API-KEY: Base64(apiKey:apiSecret)` with AES-256-GCM database encryption. Explicitly classified as `DERIVED_OR_MIRRORED` (backed by Ransomware.live cache); never counted as an independent discovery alongside Ransomware.live.
-- **RansomWatch Historical Archive (`joshhighet/ransomwatch`):** Archived 3 March 2026. Controlled, one-time idempotent import (`HISTORICAL_ARCHIVE`). Historical actors are strictly barred from inflating live monthly discovery metrics.
-
-### 3. Regional Reporting Standard
-All monthly discovery metrics and date filter boundaries are strictly calculated according to **Asia/Kolkata (IST, UTC+05:30)** calendar months (e.g. November 2026 runs from `2026-11-01 00:00:00 IST` to `2026-12-01 00:00:00 IST` exclusive in UTC).
+Runs **63 tests across 25 suites** from `tests/*.test.mjs`:
+- `phase1.test.mjs` — Auth, bcrypt, invites, RBAC, IST formatting
+- `phase2.test.mjs` — Monthly discovery boundaries, baseline engine, group merge
+- `phase3.test.mjs` — 15-point checklist, governance decoupling, private notes
+- `phase4.test.mjs` — R2 object keys, extension validation, review decoupling
+- `phase5.test.mjs` — Email templates, MIME attachment delivery, idempotency
+- `phase6.test.mjs` — Monthly trends, CSV export escaping, quota alerts
+- `phase7.test.mjs` — Storage quota tiers (70/85/95%), 900s presigned URL TTL
+- `phase9_working_days_and_logo.test.mjs` — Mon–Fri deadline validation, reminder scheduling, brand logo integration
+- `phase10_gmail_submission_archive.test.mjs` — Gmail SMTP submission archive & MIME dispatch
+- `multi_source_discovery.test.mjs` — isMalicious Base64 auth, AES-256-GCM vault, IST month boundaries, RansomWatch historical isolation
 
 ---
 
