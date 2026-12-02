@@ -1,5 +1,6 @@
-# ThreatLedger — Enterprise Cyber Threat Intelligence (CTI) Monitoring Platform
+# ThreatLedger v2.0 — Enterprise Cyber Threat Intelligence (CTI) Monitoring Platform
 
+[![Version](https://img.shields.io/badge/Version-2.0-10B981)](https://threatledger.vercel.app)
 [![Next.js 16](https://img.shields.io/badge/Next.js-16.4.6-black?logo=next.js)](https://nextjs.org/)
 [![Turbopack](https://img.shields.io/badge/Turbopack-Ready-blueviolet)](https://turbo.build/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue?logo=typescript)](https://www.typescriptlang.org/)
@@ -7,7 +8,20 @@
 [![Prisma 7](https://img.shields.io/badge/Prisma-7.10-2D3748?logo=prisma)](https://www.prisma.io/)
 [![Cloudflare R2](https://img.shields.io/badge/Cloudflare_R2-Private_Storage-F38020?logo=cloudflare)](https://developers.cloudflare.com/r2/)
 
-ThreatLedger is a mission-critical, enterprise-grade Cyber Threat Intelligence (CTI) monitoring and analyst operations platform. Designed for commercial SOCs, incident response teams, and national CERT entities, ThreatLedger automates the continuous surveillance of active ransomware syndicates, coordinates deep analyst investigations through standardized checklists, manages multi-version report deliverables in private Cloudflare R2 object storage, and guarantees cryptographically verifiable governance.
+ThreatLedger is an enterprise Cyber Threat Intelligence (CTI) monitoring, analyst operations, and AI-assisted SOC command platform. Designed for commercial SOCs, incident response teams, and threat research units, ThreatLedger automates continuous surveillance of ransomware syndicates, coordinates analyst investigations with working-day deadlines and standardized checklists, manages multi-version deliverables in private Cloudflare R2 storage, and provides role-scoped AI intelligence briefings.
+
+---
+
+## 🆕 What's New in v2.0
+
+- **ThreatLedger AI Copilot (`/ai-assistant`)**: Interactive CTI & SOC operations assistant with role-scoped live database & log visibility (`ADMIN`/`SUPER_ADMIN` see full team metrics and audit/sync logs; `ANALYST` sees own tasks + full threat intelligence), plus full support for general cybersecurity, CVE, MITRE ATT&CK, DFIR, and detection-engineering queries.
+- **One-Click Executive SOC Brief (`/dashboard`)**: Generates real-time operational and threat landscape summaries directly from the command center.
+- **AI Research Brief Helper (`/my-tasks/[id]`)**: Synthesizes group profile, victimology, exploited CVEs, malware/tooling, MITRE ATT&CK techniques, and investigation pivots inside the analyst workbench.
+- **Multi-Key & Multi-Model AI Failover**: Automatic failover across primary and fallback API keys and candidate models with compact token-budget management.
+- **Analyst Self-Assignment**: Analysts can self-assign unallocated threat groups with automatic **2-working-day** deadline calculation and automated reviewer email notification.
+- **Working-Day Deadline Engine**: Strict Monday–Friday deadline enforcement (`11:59 PM IST`), working-day reminders (`2 days before`, `1 day before`, `due date at 9:00 AM IST`), and deadline versioning.
+- **Full Claimed Victim Hydration**: Automatic synchronization and pagination of full claimed victim inventories per group, with accurate `Claimed Victims / Indexed actor claims` labeling.
+- **Team Invite Management**: Revoke pending invitations and issue fresh invite links cleanly from Team Management.
 
 ---
 
@@ -50,14 +64,15 @@ Every assigned syndicate investigation enforces a standardized quality control w
 
 | Domain | Capabilities |
 | :--- | :--- |
+| **AI Copilot & Briefings** | `/ai-assistant` interactive copilot with Markdown rendering, `/dashboard` Executive SOC Brief, `/my-tasks/[id]` AI Research Brief, role-scoped live DB/log context (past, current & future months), and general CTI Q&A. |
 | **Intelligence Feeds** | Continuous ingestion from `https://api-pro.ransomware.live` (`X-API-KEY`) and GitHub upstream monitoring (`JMousqueton/ransomware.live`). Baseline sync prevents false positives on first run. |
 | **Multi-Source Discovery** | Multi-source threat actor correlation with **isMalicious API** (`DERIVED_OR_MIRRORED`), **RansomWatch Historical Archive** (`HISTORICAL_ARCHIVE`, read-only 2021–2026), and Ransomware.live PRO. Strict decoupling of `firstClaimAt` vs `firstObservedAt`. |
-| **Syndicate Profiles** | Comprehensive dossiers featuring historical victim counts, active/inactive states, known aliases, MITRE TTPs, CVEs, tools, Source Intelligence observation provenance, and merge protocols. |
-| **Analyst Operations** | Bulk and individual task allocation with batch IDs, interactive 15-point quality checklist, two-way notes (Analyst/Reviewer shared vs Admin-only private notes). |
+| **Syndicate Profiles** | Comprehensive dossiers featuring full claimed victim counts and rosters, active/inactive states, known aliases, MITRE TTPs, CVEs, tools, Source Intelligence observation provenance, and merge protocols. |
+| **Analyst Operations** | Bulk, individual, and analyst self-assignment task allocation with batch IDs, strict Mon–Fri working-day deadlines, interactive 15-point quality checklist, and two-way notes (shared vs Admin-private). |
 | **Private Object Storage** | Direct browser-to-R2 presigned upload architecture (bypassing Vercel request limits), short-lived download authorization (900s TTL), and progressive quota monitoring (70% notice, 85% warning, 95% hard-block). |
 | **Supporting Evidence** | Dedicated private repository for victim datasets, screenshots, network graphs, and raw PCAP/IOC files with SHA-256 fingerprinting. |
-| **Quality Governance** | Reviewer Sign-off Queue, version progression (`v1`, `v2`, etc.), revision feedback channels, and immutable append-only audit trail. |
-| **Analytics & Telemetry** | Monthly discovery trends, victim industry sector breakdowns, country spread, analyst throughput metrics, and CSV/JSON export engine. |
+| **Quality Governance** | Reviewer Sign-off Queue, version progression (`v1`, `v2`, etc.), revision feedback channels, team invite revocation, and immutable append-only audit trail. |
+| **Analytics & Telemetry** | Monthly discovery trends, claimed victim industry sector breakdowns, country spread, analyst throughput metrics, and RFC 4180 CSV/JSON export engine. |
 
 ---
 
@@ -86,12 +101,22 @@ NEXT_PUBLIC_APP_URL=http://localhost:3000
 DATABASE_URL="postgresql://postgres:[PASSWORD]@[HOST]:6543/postgres?pgbouncer=true"
 DIRECT_URL="postgresql://postgres:[PASSWORD]@[HOST]:5432/postgres"
 
-# Authentication
+# Security & Authentication
+APP_ENCRYPTION_KEY="64-hex-char-aes-256-gcm-key"
 JWT_SECRET="generate-a-strong-random-64-char-string"
 
 # Threat Intelligence APIs
 RANSOMWARE_LIVE_API_KEY="your_ransomware_live_api_key"
+RANSOMWARE_LIVE_BASE_URL="https://api-pro.ransomware.live"
+ISMALICIOUS_API_KEY="your_ismalicious_api_key"
+ISMALICIOUS_API_SECRET="your_ismalicious_api_secret"
+ISMALICIOUS_BASE_URL="https://api.ismalicious.com"
 GITHUB_TOKEN="your_github_personal_access_token"
+
+# AI Copilot (Groq Primary + Fallbacks)
+GROQ_API_KEY="your_groq_primary_api_key"
+GROQ_API_KEY_FALLBACK="your_groq_fallback_api_key_1"
+GROQ_API_KEY_FALLBACK_2="your_groq_fallback_api_key_2"
 
 # Cloudflare R2 Storage (Direct-to-R2)
 R2_ACCOUNT_ID="your_cloudflare_account_id"
@@ -100,7 +125,9 @@ R2_SECRET_ACCESS_KEY="your_r2_secret_access_key"
 R2_BUCKET_NAME="threatledger-storage"
 R2_ENDPOINT="https://<account_id>.r2.cloudflarestorage.com"
 
-# Email Delivery (SMTP or Resend)
+# Email Delivery (SMTP / Gmail / Resend)
+GMAIL_SENDER_EMAIL="your_sender@gmail.com"
+GMAIL_APP_PASSWORD="your_gmail_app_password"
 SMTP_HOST="smtp.resend.com"
 SMTP_PORT=587
 SMTP_USER="resend"
@@ -126,7 +153,7 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 ```bash
 npm test
 ```
-Executes comprehensive end-to-end tests across all operational phases:
+Executes **63 automated tests across 25 suites** covering all operational phases:
 - Phase 1: Security, Bcrypt, Invites, RBAC, Asia/Kolkata formatting
 - Phase 2: Monthly discovery boundaries, baseline engine, group merge
 - Phase 3: 15-point checklist, Section 34/35 governance, private notes
