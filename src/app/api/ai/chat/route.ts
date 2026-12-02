@@ -70,12 +70,17 @@ You support TWO capabilities seamlessly for analysts and admins:
 Format responses cleanly with bold headings and bullet points.`;
     }
 
+    const compactHistory = history.slice(-4).map((h) => ({
+      role: h.role,
+      content: h.content.length > 800 ? `${h.content.slice(0, 800)}...` : h.content,
+    }));
+
     const messages: GroqMessage[] = [
       {
         role: 'system',
         content: `${systemPrompt}\n\nLIVE_THREATLEDGER_CONTEXT:\n${JSON.stringify(contextPayload)}`,
       },
-      ...history.map((h) => ({ role: h.role, content: h.content })),
+      ...compactHistory,
       { role: 'user', content: message },
     ];
 
@@ -98,9 +103,11 @@ Format responses cleanly with bold headings and bullet points.`;
       return NextResponse.json({ error: 'Access denied to this assignment' }, { status: 403 });
     }
     console.error('[AI Chat POST Error]:', error);
-    return NextResponse.json(
-      { error: error.message || 'Failed to generate AI analysis' },
-      { status: 500 }
-    );
+    const msg = String(error?.message || '');
+    const safeError =
+      msg.includes('413') || msg.includes('rate_limit') || msg.includes('tokens')
+        ? 'AI analysis request was temporarily rate-limited or too large. Please try again in a few seconds.'
+        : 'Failed to generate AI analysis. Please try again.';
+    return NextResponse.json({ error: safeError }, { status: 500 });
   }
 }

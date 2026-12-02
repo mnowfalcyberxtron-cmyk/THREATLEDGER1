@@ -320,14 +320,14 @@ export async function buildCopilotContext(
         where: { sector: { not: null } },
         _count: { sector: true },
         orderBy: { _count: { sector: 'desc' } },
-        take: 12,
+        take: 6,
       }),
       prisma.victim.groupBy({
         by: ['country'],
         where: { country: { not: null } },
         _count: { country: true },
         orderBy: { _count: { country: 'desc' } },
-        take: 12,
+        take: 6,
       }),
       prisma.ransomwareGroup.findMany({
         where: {
@@ -337,17 +337,17 @@ export async function buildCopilotContext(
             { tools: { some: {} } },
           ],
         },
-        take: 20,
+        take: 8,
         orderBy: { victimCount: 'desc' },
         include: {
-          ttps: { select: { mitreTactic: true, mitreTechniqueId: true, mitreTechniqueName: true } },
-          cves: { select: { cveId: true, cvssScore: true, description: true } },
-          tools: { select: { toolName: true, category: true } },
+          ttps: { take: 6, select: { mitreTactic: true, mitreTechniqueId: true, mitreTechniqueName: true } },
+          cves: { take: 6, select: { cveId: true, cvssScore: true } },
+          tools: { take: 6, select: { toolName: true, category: true } },
         },
       }),
       prisma.victim.findMany({
         orderBy: { discoveredAt: 'desc' },
-        take: 25,
+        take: 8,
         include: { group: { select: { name: true } } },
       }),
     ]);
@@ -362,20 +362,20 @@ export async function buildCopilotContext(
   if (tokens.length > 0) {
     matchedGroups = await prisma.ransomwareGroup.findMany({
       where: {
-        OR: tokens.slice(0, 6).flatMap((tok) => [
+        OR: tokens.slice(0, 5).flatMap((tok) => [
           { name: { contains: tok, mode: 'insensitive' as const } },
           { description: { contains: tok, mode: 'insensitive' as const } },
           { cves: { some: { cveId: { contains: tok, mode: 'insensitive' as const } } } },
           { tools: { some: { toolName: { contains: tok, mode: 'insensitive' as const } } } },
         ]),
       },
-      take: 10,
+      take: 5,
       include: {
-        ttps: { select: { mitreTactic: true, mitreTechniqueId: true, mitreTechniqueName: true } },
-        cves: { select: { cveId: true, cvssScore: true, description: true } },
-        tools: { select: { toolName: true, category: true } },
+        ttps: { take: 8, select: { mitreTactic: true, mitreTechniqueId: true, mitreTechniqueName: true } },
+        cves: { take: 8, select: { cveId: true, cvssScore: true } },
+        tools: { take: 8, select: { toolName: true, category: true } },
         victims: {
-          take: 15,
+          take: 6,
           orderBy: { discoveredAt: 'desc' },
           select: { victimName: true, country: true, sector: true, discoveredAt: true },
         },
@@ -389,29 +389,36 @@ export async function buildCopilotContext(
     caller: { fullName: caller.fullName, role: caller.role },
     operations: {
       analystWorkloadSummary: Array.from(analystStatsMap.values()),
-      overdueAssignments,
-      activeAssignments: activeAssignments.slice(0, 40),
-      recentlyCompletedAssignments: completedAssignments.slice(0, 25),
+      overdueAssignments: overdueAssignments.slice(0, 15),
+      activeAssignments: activeAssignments.slice(0, 15),
+      recentlyCompletedAssignments: completedAssignments.slice(0, 10),
     },
-    ...(adminLogsContext ? { adminLogs: adminLogsContext } : {}),
+    ...(adminLogsContext
+      ? {
+          adminLogs: {
+            ...adminLogsContext,
+            recentAuditLogs: adminLogsContext.recentAuditLogs.slice(0, 12),
+            recentAssignmentEvents: adminLogsContext.recentAssignmentEvents.slice(0, 10),
+            recentSyncRuns: adminLogsContext.recentSyncRuns.slice(0, 5),
+          },
+        }
+      : {}),
     threatIntelligence: {
       totalGroupsTracked: totalGroups,
       totalIndexedVictims: totalVictims,
-      newlyEmergedThisMonth: newlyListedThisMonth.map((g) => ({
+      newlyEmergedThisMonth: newlyListedThisMonth.slice(0, 15).map((g) => ({
         name: g.name,
         victimCount: g.victimCount,
-        source: g.source,
         firstClaimAt: fmtIST(g.firstClaimAt),
         status: g.status,
       })),
-      newlyEmergedByRecentMonths: recentMonthlyDiscoveries.reduce((acc, g) => {
+      newlyEmergedByRecentMonths: recentMonthlyDiscoveries.slice(0, 40).reduce((acc, g) => {
         const key = g.discoveryMonth || 'unknown';
         if (!acc[key]) acc[key] = [];
-        if (acc[key].length < 20) {
+        if (acc[key].length < 8) {
           acc[key].push({
             name: g.name,
             victimCount: g.victimCount,
-            discoveryStatus: g.discoveryStatus,
             firstClaimAt: fmtIST(g.firstClaimAt),
             status: g.status,
           });
@@ -421,10 +428,9 @@ export async function buildCopilotContext(
       ...(requestedYearMonth
         ? {
             requestedMonthFilter: requestedYearMonth,
-            requestedMonthDiscoveredGroups: requestedMonthGroups.map((g) => ({
+            requestedMonthDiscoveredGroups: requestedMonthGroups.slice(0, 20).map((g) => ({
               name: g.name,
               discoveryMonth: g.discoveryMonth,
-              discoveryStatus: g.discoveryStatus,
               victimCount: g.victimCount,
               firstClaimAt: fmtIST(g.firstClaimAt),
               status: g.status,
@@ -436,7 +442,7 @@ export async function buildCopilotContext(
       enrichedGroupsWithTTPsCVEsTools: groupsWithIntel.map((g) => ({
         name: g.name,
         victimCount: g.victimCount,
-        description: g.description,
+        description: g.description ? g.description.slice(0, 140) : null,
         ttps: g.ttps,
         cves: g.cves,
         toolsAndMalware: g.tools,
@@ -446,7 +452,7 @@ export async function buildCopilotContext(
         status: g.status,
         discoveryStatus: g.discoveryStatus,
         victimCount: g.victimCount,
-        description: g.description,
+        description: g.description ? g.description.slice(0, 220) : null,
         firstClaimAt: fmtIST(g.firstClaimAt),
         lastSeenAt: fmtIST(g.lastSeenAt),
         ttps: g.ttps,
