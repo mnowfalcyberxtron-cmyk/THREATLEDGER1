@@ -26,6 +26,9 @@ import {
   Calendar as CalendarIcon,
   History,
   Mail,
+  Bot,
+  Sparkles,
+  RefreshCw,
 } from 'lucide-react';
 import Link from 'next/link';
 import { formatIST } from '@/lib/utils';
@@ -58,6 +61,37 @@ export default function AnalystTaskWorkbench() {
   // Direct Evidence Upload state
   const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
   const [evidenceCategory, setEvidenceCategory] = useState('Screenshot');
+
+  // AI Research Brief state
+  const [aiBrief, setAiBrief] = useState<string | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  async function handleGenerateAIBrief() {
+    setAiLoading(true);
+    setAiError(null);
+    try {
+      const res = await fetch('/api/ai/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'TASK_BRIEF',
+          assignmentId: taskId,
+          message:
+            'Generate a concise CTI research brief for this assignment covering group profile, targeted sectors/countries, exploited CVEs, malware/tools, MITRE ATT&CK techniques, recent victims, and recommended analyst checklist.',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to generate AI research brief');
+      }
+      setAiBrief(data.reply);
+    } catch (err: any) {
+      setAiError(err.message || 'Unable to generate AI research brief');
+    } finally {
+      setAiLoading(false);
+    }
+  }
   const [evidenceDesc, setEvidenceDesc] = useState('');
   const [uploadingEvidence, setUploadingEvidence] = useState(false);
   const [evidenceUploadProgress, setEvidenceUploadProgress] = useState('');
@@ -635,6 +669,59 @@ export default function AnalystTaskWorkbench() {
             {assignment.rejectionReason}
           </div>
         )}
+
+        {/* AI Research Brief Helper */}
+        <div className="pt-2 border-t border-slate-800/80 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs text-slate-400">
+              <Bot className="w-4 h-4 text-emerald-400" />
+              <span>Need an instant intelligence summary for this group?</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleGenerateAIBrief}
+              disabled={aiLoading}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-medium transition-colors cursor-pointer"
+            >
+              {aiLoading ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  Generating Brief...
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-3.5 h-3.5" />
+                  {aiBrief ? 'Regenerate AI Research Brief' : 'Generate AI Research Brief'}
+                </>
+              )}
+            </button>
+          </div>
+
+          {aiError && (
+            <div className="p-3 rounded-lg bg-rose-950/50 border border-rose-500/40 text-xs text-rose-200">
+              {aiError}
+            </div>
+          )}
+
+          {aiBrief && (
+            <div className="p-4 rounded-lg bg-slate-950/80 border border-emerald-500/30 text-xs text-slate-200 whitespace-pre-wrap leading-relaxed">
+              <div className="flex items-center justify-between mb-2 pb-2 border-b border-slate-800">
+                <span className="font-semibold text-emerald-400 flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  AI Research Brief
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAiBrief(null)}
+                  className="text-slate-400 hover:text-white text-[11px] cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+              {aiBrief}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Workbench Navigation Tabs */}

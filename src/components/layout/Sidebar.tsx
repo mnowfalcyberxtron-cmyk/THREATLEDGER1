@@ -7,6 +7,7 @@ import { ThreatLedgerLogo } from '@/components/brand/ThreatLedgerLogo';
 import { UserRole } from '@prisma/client';
 import {
   LayoutDashboard,
+  Bot,
   Radio,
   Sparkles,
   Radar,
@@ -44,6 +45,7 @@ interface NavItem {
 
 const navItems: NavItem[] = [
   { title: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
+  { title: 'AI Copilot', href: '/ai-assistant', icon: Bot, badge: 'AI' },
   { title: 'Threat Actor Discovery', href: '/discovery', icon: Radar },
   { title: 'Ransomware Monitoring', href: '/monitoring', icon: Radio },
   { title: 'Newly Detected Groups', href: '/newly-detected', icon: Sparkles },
