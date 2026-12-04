@@ -888,3 +888,35 @@ model SourceCredential {
 
   @@index([sourceId])
 }
+
+model VtIocRecord {
+  id              String    @id @default(uuid())
+  iocType         String    // ipv4, domain, url, md5, sha1, sha256
+  normalizedValue String
+  originalValue   String
+  sourceName      String    @default("pasted-text")
+  verdict         String    @default("PENDING") // PENDING, MALICIOUS, SUSPICIOUS, HARMLESS, UNDETECTED, ERROR, SKIPPED
+  maliciousCount  Int       @default(0)
+  suspiciousCount Int       @default(0)
+  harmlessCount   Int       @default(0)
+  undetectedCount Int       @default(0)
+  totalEngines    Int       @default(0)
+  vtJson          String?   @db.Text
+  scannedAt       DateTime?
+  cachedUntil     DateTime?
+  createdById     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([iocType, normalizedValue])
+  @@index([verdict, updatedAt])
+}
+
+model VtScanSetting {
+  id                      String   @id @default("default")
+  urlLookupEnabled        Boolean  @default(true)
+  cacheTtlHours           Int      @default(24)
+  requestsPerMinutePerKey Int      @default(4)
+  updatedById             String?
+  updatedAt               DateTime @updatedAt
+}

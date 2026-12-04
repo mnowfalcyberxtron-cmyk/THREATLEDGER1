@@ -25,6 +25,7 @@ import {
   FileText,
   Settings,
   Shield,
+  ShieldCheck,
   LogOut,
 } from 'lucide-react';
 
@@ -46,6 +47,7 @@ interface NavItem {
 const navItems: NavItem[] = [
   { title: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
   { title: 'AI Copilot', href: '/ai-assistant', icon: Bot, badge: 'AI' },
+  { title: 'IOC Scanner', href: '/ioc-scanner', icon: ShieldCheck, badge: 'VT' },
   { title: 'Threat Actor Discovery', href: '/discovery', icon: Radar },
   { title: 'Ransomware Monitoring', href: '/monitoring', icon: Radio },
   { title: 'Newly Detected Groups', href: '/newly-detected', icon: Sparkles },
