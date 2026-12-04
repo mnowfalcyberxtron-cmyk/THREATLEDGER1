@@ -602,11 +602,6 @@ export default function IocScannerPage() {
                   <th className="px-3 py-2.5">Verdict</th>
                   <th className="px-3 py-2.5">Malicious</th>
                   <th className="px-3 py-2.5">Suspicious</th>
-                  <th className="px-3 py-2.5">Harmless</th>
-                  <th className="px-3 py-2.5">Undetected</th>
-                  <th className="px-3 py-2.5">Timeout</th>
-                  <th className="px-3 py-2.5">Failure</th>
-                  <th className="px-3 py-2.5">Total Engines</th>
                   <th className="px-3 py-2.5">VT Report</th>
                   <th className="px-3 py-2.5 text-right">Exclude</th>
                 </tr>
@@ -614,7 +609,7 @@ export default function IocScannerPage() {
               <tbody className="divide-y divide-slate-800/70">
                 {visibleIocs.length === 0 ? (
                   <tr>
-                    <td colSpan={13} className="px-4 py-8 text-center text-slate-500">
+                    <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
                       No IOCs remaining. Upload a file/text or restore excluded rows.
                     </td>
                   </tr>
@@ -654,11 +649,6 @@ export default function IocScannerPage() {
                         </td>
                         <td className="px-3 py-2 text-rose-400 font-semibold">{notChecked ? '—' : row.maliciousCount}</td>
                         <td className="px-3 py-2 text-amber-400">{notChecked ? '—' : row.suspiciousCount}</td>
-                        <td className="px-3 py-2 text-emerald-400">{notChecked ? '—' : row.harmlessCount}</td>
-                        <td className="px-3 py-2 text-slate-400">{notChecked ? '—' : row.undetectedCount}</td>
-                        <td className="px-3 py-2 text-slate-400">{notChecked ? '—' : (row.timeoutCount ?? 0)}</td>
-                        <td className="px-3 py-2 text-slate-400">{notChecked ? '—' : (row.failureCount ?? 0)}</td>
-                        <td className="px-3 py-2 text-slate-200 font-semibold">{notChecked ? '—' : row.totalEngines}</td>
                         <td className="px-3 py-2">
                           {row.vtReportUrl ? (
                             <a
