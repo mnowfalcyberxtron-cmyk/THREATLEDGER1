@@ -6,12 +6,16 @@ import {
   Upload,
   ScanSearch,
   Settings as SettingsIcon,
-  Trash2,
+  X,
+  RotateCcw,
   Download,
   RefreshCw,
   AlertTriangle,
   Info,
   CheckCircle2,
+  ExternalLink,
+  Play,
+  Square,
 } from 'lucide-react';
 
 interface VtIocRow {
@@ -25,8 +29,20 @@ interface VtIocRow {
   suspiciousCount: number;
   harmlessCount: number;
   undetectedCount: number;
+  timeoutCount?: number;
+  failureCount?: number;
   totalEngines: number;
+  vtReportUrl?: string | null;
   scannedAt?: string | null;
+}
+
+interface VtScanJob {
+  id: string;
+  status: string;
+  totalItems: number;
+  completedItems: number;
+  failedItems: number;
+  pausedReason?: string | null;
 }
 
 interface VtSettings {
@@ -39,6 +55,8 @@ interface VtSettings {
   };
 }
 
+const TERMINAL_OR_PAUSED = new Set(['COMPLETED', 'PARTIALLY_COMPLETED', 'FAILED', 'CANCELLED', 'PAUSED']);
+
 export default function IocScannerPage() {
   const [activeTab, setActiveTab] = useState<'UPLOAD' | 'SCAN' | 'SETTINGS'>('UPLOAD');
   const [userRole, setUserRole] = useState<string>('ANALYST');
@@ -50,8 +68,10 @@ export default function IocScannerPage() {
 
   // Scan state
   const [iocs, setIocs] = useState<VtIocRow[]>([]);
+  const [excludedIds, setExcludedIds] = useState<Set<string>>(new Set());
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [job, setJob] = useState<VtScanJob | null>(null);
   const [scanning, setScanning] = useState(false);
   const [exporting, setExporting] = useState(false);
 
@@ -66,10 +86,11 @@ export default function IocScannerPage() {
   useEffect(() => {
     (async () => {
       try {
-        const [meRes, iocsRes, settingsRes] = await Promise.all([
+        const [meRes, iocsRes, settingsRes, jobRes] = await Promise.all([
           fetch('/api/auth/me'),
           fetch('/api/vt/extract'),
           fetch('/api/vt/settings'),
+          fetch('/api/vt/scan'),
         ]);
         if (meRes.ok) {
           const me = await meRes.json();
@@ -83,11 +104,37 @@ export default function IocScannerPage() {
           const s = await settingsRes.json();
           setSettings(s);
         }
+        if (jobRes.ok) {
+          const j = await jobRes.json();
+          if (j?.job) setJob(j.job);
+        }
       } catch {
         // Ignore initial load errors
       }
     })();
   }, []);
+
+  // Poll durable scan job while QUEUED or RUNNING; stop immediately when terminal or PAUSED
+  useEffect(() => {
+    if (!job || TERMINAL_OR_PAUSED.has(job.status)) return;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/vt/scan?jobId=${encodeURIComponent(job.id)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.job) setJob(data.job);
+        if (Array.isArray(data.results)) {
+          const updatedMap = new Map<string, VtIocRow>(
+            data.results.map((r: VtIocRow) => [r.id, r])
+          );
+          setIocs((prev) => prev.map((r) => updatedMap.get(r.id) || r));
+        }
+      } catch {
+        // Ignore transient poll errors
+      }
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, [job]);
 
   async function handleExtract(e: React.FormEvent) {
     e.preventDefault();
@@ -115,7 +162,6 @@ export default function IocScannerPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Extraction failed');
 
-      // Merge newly extracted IOCs at top
       const newRows: VtIocRow[] = data.iocs || [];
       setIocs((prev) => {
         const map = new Map<string, VtIocRow>();
@@ -134,25 +180,18 @@ export default function IocScannerPage() {
     }
   }
 
-  async function handleRemoveRow(id: string) {
-    setError(null);
-    try {
-      const res = await fetch(`/api/vt/extract?id=${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || 'Failed to delete IOC');
-      }
-      setIocs((prev) => prev.filter((r) => r.id !== id));
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
-        next.delete(id);
-        return next;
-      });
-    } catch (err: any) {
-      setError(err.message || 'Failed to delete IOC from database');
-    }
+  // X excludes from current scan submission ONLY (preserves Supabase record)
+  function handleExcludeRow(id: string) {
+    setExcludedIds((prev) => new Set(prev).add(id));
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  }
+
+  function handleRestoreAllExcluded() {
+    setExcludedIds(new Set());
   }
 
   function toggleSelect(id: string) {
@@ -164,8 +203,11 @@ export default function IocScannerPage() {
     });
   }
 
+  const activeIocs = iocs.filter((r) => !excludedIds.has(r.id));
   const visibleIocs =
-    categoryFilter === 'all' ? iocs : iocs.filter((r) => r.iocType === categoryFilter);
+    categoryFilter === 'all'
+      ? activeIocs
+      : activeIocs.filter((r) => r.iocType === categoryFilter);
 
   async function handleProceedScan() {
     if (visibleIocs.length === 0) {
@@ -183,11 +225,12 @@ export default function IocScannerPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'VirusTotal scan failed');
+      if (data.job) setJob(data.job);
       const updatedMap = new Map<string, VtIocRow>(
         (data.results || []).map((r: VtIocRow) => [r.id, r])
       );
       setIocs((prev) => prev.map((r) => updatedMap.get(r.id) || r));
-      setNotice(`Processed ${data.scannedCount} IOC(s) against VirusTotal.`);
+      setNotice(`Scan job started for ${visibleIocs.length} IOC(s).`);
     } catch (err: any) {
       setError(err.message || 'Scan failed');
     } finally {
@@ -195,7 +238,22 @@ export default function IocScannerPage() {
     }
   }
 
-  async function handleExport(format: 'csv' | 'xlsx', scope: 'all' | 'selected') {
+  async function handleJobAction(action: 'RESUME' | 'CANCEL') {
+    if (!job) return;
+    try {
+      const res = await fetch('/api/vt/scan', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jobId: job.id, action }),
+      });
+      const data = await res.json();
+      if (res.ok && data.job) setJob(data.job);
+    } catch {
+      // Ignore
+    }
+  }
+
+  async function handleExport(format: 'csv' | 'xlsx' | 'zip', scope: 'all' | 'selected') {
     setExporting(true);
     setError(null);
     try {
@@ -265,11 +323,10 @@ export default function IocScannerPage() {
           </div>
           <h1 className="text-2xl font-extrabold text-white tracking-tight">IOC Scanner</h1>
           <p className="text-xs text-slate-400 mt-0.5">
-            Extract IOCs locally, review and remove candidates, query VirusTotal ratings, and export verdicts.
+            Extract IOCs locally, review and exclude candidates, query VirusTotal ratings, and export verdicts.
           </p>
         </div>
 
-        {/* Compact 3-View Tabs */}
         <div className="flex items-center gap-1.5 bg-[#0a101f] p-1 rounded-xl border border-slate-800 self-start">
           <button
             type="button"
@@ -293,7 +350,7 @@ export default function IocScannerPage() {
             }`}
           >
             <ScanSearch className="w-3.5 h-3.5" />
-            Scan ({iocs.length})
+            Scan ({activeIocs.length})
           </button>
           {isAdmin && (
             <button
@@ -342,11 +399,11 @@ export default function IocScannerPage() {
 
           <div className="space-y-2">
             <label className="block text-xs font-semibold text-slate-300">
-              Upload Report / Indicator File (PDF, DOCX, XLSX, TXT, LOG, MD, CSV, JSON, YAML, XML, HTML, EML)
+              Upload Report / Indicator File (PDF, DOCX, PPTX, XLSX, RTF, MBOX, ZIP, TAR/GZ/TGZ, TXT, LOG, MD, CSV, JSON, YAML, XML, HTML, EML)
             </label>
             <input
               type="file"
-              accept=".pdf,.docx,.txt,.log,.md,.csv,.tsv,.json,.jsonl,.yaml,.yml,.xml,.html,.eml,.xlsx,.xlsm,.xls"
+              accept=".pdf,.docx,.pptx,.rtf,.mbox,.zip,.tar,.gz,.tgz,.txt,.log,.md,.csv,.tsv,.json,.jsonl,.yaml,.yml,.xml,.html,.eml,.xlsx,.xlsm,.xls"
               onChange={(e) => setFile(e.target.files?.[0] || null)}
               className="block w-full text-xs text-slate-300 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-800 file:text-emerald-400 hover:file:bg-slate-700"
             />
@@ -360,7 +417,7 @@ export default function IocScannerPage() {
               rows={7}
               value={pastedText}
               onChange={(e) => setPastedText(e.target.value)}
-              placeholder="Paste threat report text, defanged URLs (hxxps://...), IPs, domains, or hashes..."
+              placeholder="Paste threat report text, defanged URLs (hxxps://...), IPv4/IPv6, domains, or hashes..."
               className="w-full rounded-lg bg-slate-950 border border-slate-800 p-3 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-500/50"
             />
           </div>
@@ -391,14 +448,67 @@ export default function IocScannerPage() {
           <div className="p-3 rounded-lg bg-amber-950/30 border border-amber-500/30 text-xs text-amber-200 flex items-start gap-2.5">
             <Info className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
             <span>
-              Submitting a URL sends that URL to VirusTotal for lookup. Remove any unwanted IOCs below before clicking{' '}
-              <strong>Proceed to VirusTotal</strong>.
+              Submitting a URL sends that URL to VirusTotal for lookup. Click <strong>X</strong> on any row to exclude it from this scan (its stored record is preserved and can be restored).
             </span>
           </div>
 
+          {job && (
+            <div className="p-3 rounded-lg bg-[#0a101f] border border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-white">Scan Job:</span>
+                <span className="px-2 py-0.5 rounded bg-slate-800 text-emerald-300 font-mono text-[11px]">
+                  {job.status}
+                </span>
+                <span className="text-slate-400">
+                  {job.completedItems}/{job.totalItems} completed
+                  {job.failedItems > 0 ? `, ${job.failedItems} failed` : ''}
+                </span>
+                {job.pausedReason && (
+                  <span className="text-amber-300">{job.pausedReason}</span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {job.status === 'PAUSED' && (
+                  <button
+                    type="button"
+                    onClick={() => handleJobAction('RESUME')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    <Play className="w-3 h-3" />
+                    Resume
+                  </button>
+                )}
+                {!TERMINAL_OR_PAUSED.has(job.status) && (
+                  <button
+                    type="button"
+                    onClick={() => handleJobAction('CANCEL')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-700 hover:bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    <Square className="w-3 h-3" />
+                    Cancel
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {excludedIds.size > 0 && (
+            <div className="p-2.5 rounded-lg bg-slate-900/80 border border-slate-800 flex items-center justify-between text-xs text-slate-300">
+              <span>{excludedIds.size} IOC(s) excluded from this scan submission.</span>
+              <button
+                type="button"
+                onClick={handleRestoreAllExcluded}
+                className="inline-flex items-center gap-1 text-emerald-400 hover:text-emerald-300 font-semibold cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Restore All
+              </button>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              {['all', 'ipv4', 'domain', 'url', 'md5', 'sha1', 'sha256'].map((cat) => (
+              {['all', 'ipv4', 'ipv6', 'domain', 'url', 'md5', 'sha1', 'sha256'].map((cat) => (
                 <button
                   key={cat}
                   type="button"
@@ -424,7 +534,7 @@ export default function IocScannerPage() {
                 {scanning ? (
                   <>
                     <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    Scanning...
+                    Starting...
                   </>
                 ) : (
                   <>
@@ -434,6 +544,15 @@ export default function IocScannerPage() {
                 )}
               </button>
 
+              <button
+                type="button"
+                disabled={exporting || iocs.length === 0}
+                onClick={() => handleExport('zip', 'all')}
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 text-xs font-medium border border-slate-700 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                All Categories (ZIP)
+              </button>
               <button
                 type="button"
                 disabled={exporting || iocs.length === 0}
@@ -481,70 +600,93 @@ export default function IocScannerPage() {
                   <th className="px-3 py-2.5">Type</th>
                   <th className="px-3 py-2.5">IOC Value</th>
                   <th className="px-3 py-2.5">Verdict</th>
-                  <th className="px-3 py-2.5">Malicious</th>
-                  <th className="px-3 py-2.5">Suspicious</th>
-                  <th className="px-3 py-2.5">Harmless</th>
-                  <th className="px-3 py-2.5">Undetected</th>
+                  <th className="px-3 py-2.5">Mal</th>
+                  <th className="px-3 py-2.5">Susp</th>
+                  <th className="px-3 py-2.5">Harm</th>
+                  <th className="px-3 py-2.5">Undet</th>
+                  <th className="px-3 py-2.5">T/O</th>
+                  <th className="px-3 py-2.5">Fail</th>
                   <th className="px-3 py-2.5">Total</th>
-                  <th className="px-3 py-2.5 text-right">Remove</th>
+                  <th className="px-3 py-2.5">VT</th>
+                  <th className="px-3 py-2.5 text-right">Exclude</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/70">
                 {visibleIocs.length === 0 ? (
                   <tr>
-                    <td colSpan={10} className="px-4 py-8 text-center text-slate-500">
-                      No IOCs extracted yet. Go to the Upload tab to extract IOCs from a file or text.
+                    <td colSpan={13} className="px-4 py-8 text-center text-slate-500">
+                      No IOCs remaining. Upload a file/text or restore excluded rows.
                     </td>
                   </tr>
                 ) : (
-                  visibleIocs.map((row) => (
-                    <tr key={row.id} className="hover:bg-slate-900/50">
-                      <td className="px-3 py-2">
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.has(row.id)}
-                          onChange={() => toggleSelect(row.id)}
-                          className="accent-emerald-500"
-                        />
-                      </td>
-                      <td className="px-3 py-2 uppercase font-mono text-[11px] text-slate-300">
-                        {row.iocType}
-                      </td>
-                      <td className="px-3 py-2 font-mono text-slate-100 break-all max-w-xs">
-                        {row.normalizedValue}
-                      </td>
-                      <td className="px-3 py-2">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                            row.verdict === 'MALICIOUS'
-                              ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-                              : row.verdict === 'SUSPICIOUS'
-                              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                              : row.verdict === 'HARMLESS'
-                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                              : 'bg-slate-800 text-slate-300'
-                          }`}
-                        >
-                          {row.verdict}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2 text-rose-400 font-semibold">{row.maliciousCount}</td>
-                      <td className="px-3 py-2 text-amber-400">{row.suspiciousCount}</td>
-                      <td className="px-3 py-2 text-emerald-400">{row.harmlessCount}</td>
-                      <td className="px-3 py-2 text-slate-400">{row.undetectedCount}</td>
-                      <td className="px-3 py-2 text-slate-200 font-semibold">{row.totalEngines}</td>
-                      <td className="px-3 py-2 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveRow(row.id)}
-                          title="Remove IOC before scanning"
-                          className="p-1 rounded hover:bg-rose-950/60 text-slate-400 hover:text-rose-400 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))
+                  visibleIocs.map((row) => {
+                    const notChecked = row.verdict === 'PENDING';
+                    return (
+                      <tr key={row.id} className="hover:bg-slate-900/50">
+                        <td className="px-3 py-2">
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.has(row.id)}
+                            onChange={() => toggleSelect(row.id)}
+                            className="accent-emerald-500"
+                          />
+                        </td>
+                        <td className="px-3 py-2 uppercase font-mono text-[11px] text-slate-300">
+                          {row.iocType}
+                        </td>
+                        <td className="px-3 py-2 font-mono text-slate-100 break-all max-w-xs">
+                          {row.normalizedValue}
+                        </td>
+                        <td className="px-3 py-2">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              row.verdict === 'MALICIOUS'
+                                ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                                : row.verdict === 'SUSPICIOUS'
+                                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                                : row.verdict === 'HARMLESS'
+                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                : 'bg-slate-800 text-slate-300'
+                            }`}
+                          >
+                            {row.verdict}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 text-rose-400 font-semibold">{notChecked ? '—' : row.maliciousCount}</td>
+                        <td className="px-3 py-2 text-amber-400">{notChecked ? '—' : row.suspiciousCount}</td>
+                        <td className="px-3 py-2 text-emerald-400">{notChecked ? '—' : row.harmlessCount}</td>
+                        <td className="px-3 py-2 text-slate-400">{notChecked ? '—' : row.undetectedCount}</td>
+                        <td className="px-3 py-2 text-slate-400">{notChecked ? '—' : (row.timeoutCount ?? 0)}</td>
+                        <td className="px-3 py-2 text-slate-400">{notChecked ? '—' : (row.failureCount ?? 0)}</td>
+                        <td className="px-3 py-2 text-slate-200 font-semibold">{notChecked ? '—' : row.totalEngines}</td>
+                        <td className="px-3 py-2">
+                          {row.vtReportUrl ? (
+                            <a
+                              href={row.vtReportUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-emerald-400 hover:text-emerald-300 inline-flex items-center"
+                              title="Open VirusTotal Report"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            </a>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <button
+                            type="button"
+                            onClick={() => handleExcludeRow(row.id)}
+                            title="Exclude from this scan"
+                            className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-rose-400 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>

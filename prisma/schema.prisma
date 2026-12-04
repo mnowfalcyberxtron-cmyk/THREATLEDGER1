@@ -891,7 +891,7 @@ model SourceCredential {
 
 model VtIocRecord {
   id              String    @id @default(uuid())
-  iocType         String    // ipv4, domain, url, md5, sha1, sha256
+  iocType         String    // ipv4, ipv6, domain, url, md5, sha1, sha256
   normalizedValue String
   originalValue   String
   sourceName      String    @default("pasted-text")
@@ -900,16 +900,50 @@ model VtIocRecord {
   suspiciousCount Int       @default(0)
   harmlessCount   Int       @default(0)
   undetectedCount Int       @default(0)
+  timeoutCount    Int       @default(0)
+  failureCount    Int       @default(0)
   totalEngines    Int       @default(0)
+  vtReportUrl     String?
   vtJson          String?   @db.Text
   scannedAt       DateTime?
   cachedUntil     DateTime?
   createdById     String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
+  jobItems        VtScanJobItem[]
 
   @@unique([iocType, normalizedValue])
   @@index([verdict, updatedAt])
+}
+
+model VtScanJob {
+  id             String          @id @default(uuid())
+  status         String          @default("QUEUED") // QUEUED, RUNNING, PAUSED, COMPLETED, PARTIALLY_COMPLETED, FAILED, CANCELLED
+  totalItems     Int             @default(0)
+  completedItems Int             @default(0)
+  failedItems    Int             @default(0)
+  pausedReason   String?
+  createdById    String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  items          VtScanJobItem[]
+
+  @@index([status, createdAt])
+}
+
+model VtScanJobItem {
+  id        String      @id @default(uuid())
+  jobId     String
+  iocId     String
+  status    String      @default("QUEUED") // QUEUED, COMPLETED, FAILED, SKIPPED
+  error     String?
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  job       VtScanJob   @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  ioc       VtIocRecord @relation(fields: [iocId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, iocId])
+  @@index([jobId, status])
 }
 
 model VtScanSetting {

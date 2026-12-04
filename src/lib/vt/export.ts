@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import JSZip from 'jszip';
 
 export interface VtExportRow {
   iocType: string;
@@ -10,7 +11,10 @@ export interface VtExportRow {
   suspiciousCount: number;
   harmlessCount: number;
   undetectedCount: number;
+  timeoutCount?: number;
+  failureCount?: number;
   totalEngines: number;
+  vtReportUrl?: string | null;
   scannedAt?: string | Date | null;
 }
 
@@ -33,7 +37,10 @@ export function buildVtCsv(rows: VtExportRow[]): string {
     'Suspicious',
     'Harmless',
     'Undetected',
+    'Timeout',
+    'Failure',
     'Total Engines',
+    'VT Report Link',
     'Scanned At',
   ];
 
@@ -50,7 +57,10 @@ export function buildVtCsv(rows: VtExportRow[]): string {
         r.suspiciousCount,
         r.harmlessCount,
         r.undetectedCount,
+        r.timeoutCount ?? 0,
+        r.failureCount ?? 0,
         r.totalEngines,
+        r.vtReportUrl || '',
         r.scannedAt ? new Date(r.scannedAt).toISOString() : '',
       ]
         .map(escapeCsvCell)
@@ -72,14 +82,16 @@ export function buildVtXlsxBuffer(rows: VtExportRow[]): Buffer {
     Suspicious: r.suspiciousCount,
     Harmless: r.harmlessCount,
     Undetected: r.undetectedCount,
+    Timeout: r.timeoutCount ?? 0,
+    Failure: r.failureCount ?? 0,
     'Total Engines': r.totalEngines,
+    'VT Report Link': r.vtReportUrl || '',
     'Scanned At': r.scannedAt ? new Date(r.scannedAt).toISOString() : '',
   });
 
   const allSheet = XLSX.utils.json_to_sheet(rows.map(mapRow));
   XLSX.utils.book_append_sheet(wb, allSheet, 'All IOCs');
 
-  // Category-wise sheets
   const byCategory = new Map<string, VtExportRow[]>();
   for (const r of rows) {
     const cat = r.iocType.toUpperCase();
@@ -92,4 +104,22 @@ export function buildVtXlsxBuffer(rows: VtExportRow[]): Buffer {
   }
 
   return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+}
+
+export async function buildVtAllZipBuffer(rows: VtExportRow[]): Promise<Buffer> {
+  const zip = new JSZip();
+  zip.file('all-iocs.csv', buildVtCsv(rows));
+  zip.file('all-iocs.xlsx', buildVtXlsxBuffer(rows));
+
+  const byCategory = new Map<string, VtExportRow[]>();
+  for (const r of rows) {
+    const cat = r.iocType.toLowerCase();
+    if (!byCategory.has(cat)) byCategory.set(cat, []);
+    byCategory.get(cat)!.push(r);
+  }
+  for (const [cat, catRows] of byCategory.entries()) {
+    zip.file(`categories/${cat}.csv`, buildVtCsv(catRows));
+  }
+
+  return zip.generateAsync({ type: 'nodebuffer' });
 }

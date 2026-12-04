@@ -6,7 +6,11 @@ export interface VtEngineRatings {
   suspicious: number;
   harmless: number;
   undetected: number;
+  timeout: number;
+  failure: number;
   totalEngines: number;
+  vtReportUrl?: string;
+  rateLimited?: boolean;
   raw?: any;
   error?: string;
 }
@@ -32,7 +36,7 @@ export function getAuthorizedVtKeys(): string[] {
   return keys;
 }
 
-function encodeUrlForVt(url: string): string {
+export function encodeUrlForVt(url: string): string {
   return Buffer.from(url, 'utf-8')
     .toString('base64')
     .replace(/\+/g, '-')
@@ -40,13 +44,27 @@ function encodeUrlForVt(url: string): string {
     .replace(/=+$/, '');
 }
 
-export function parseVtStats(stats: any): Omit<VtEngineRatings, 'raw' | 'error'> {
+export function buildVtGuiUrl(iocType: VtIocType, normalizedValue: string): string {
+  if (iocType === 'ipv4' || iocType === 'ipv6') {
+    return `https://www.virustotal.com/gui/ip-address/${encodeURIComponent(normalizedValue)}`;
+  }
+  if (iocType === 'domain') {
+    return `https://www.virustotal.com/gui/domain/${encodeURIComponent(normalizedValue)}`;
+  }
+  if (iocType === 'url') {
+    return `https://www.virustotal.com/gui/url/${encodeUrlForVt(normalizedValue)}`;
+  }
+  return `https://www.virustotal.com/gui/file/${encodeURIComponent(normalizedValue)}`;
+}
+
+export function parseVtStats(stats: any): Omit<VtEngineRatings, 'raw' | 'error' | 'vtReportUrl' | 'rateLimited'> {
   const malicious = Number(stats?.malicious || 0);
   const suspicious = Number(stats?.suspicious || 0);
   const harmless = Number(stats?.harmless || 0);
   const undetected = Number(stats?.undetected || 0);
   const timeout = Number(stats?.timeout || 0);
-  const totalEngines = malicious + suspicious + harmless + undetected + timeout;
+  const failure = Number(stats?.failure || 0) + Number(stats?.['confirmed-timeout'] || 0);
+  const totalEngines = malicious + suspicious + harmless + undetected + timeout + failure;
 
   let verdict: VtEngineRatings['verdict'] = 'UNDETECTED';
   if (malicious > 0) verdict = 'MALICIOUS';
@@ -59,6 +77,8 @@ export function parseVtStats(stats: any): Omit<VtEngineRatings, 'raw' | 'error'>
     suspicious,
     harmless,
     undetected,
+    timeout,
+    failure,
     totalEngines,
   };
 }
@@ -93,6 +113,8 @@ export async function lookupIocOnVirusTotal(
       suspicious: 0,
       harmless: 0,
       undetected: 0,
+      timeout: 0,
+      failure: 0,
       totalEngines: 0,
       error: 'MITRE ATT&CK TTP identifiers are excluded from VirusTotal lookups.',
     };
@@ -105,6 +127,8 @@ export async function lookupIocOnVirusTotal(
       suspicious: 0,
       harmless: 0,
       undetected: 0,
+      timeout: 0,
+      failure: 0,
       totalEngines: 0,
       error: 'URL lookups are disabled in VirusTotal settings.',
     };
@@ -118,6 +142,8 @@ export async function lookupIocOnVirusTotal(
       suspicious: 0,
       harmless: 0,
       undetected: 0,
+      timeout: 0,
+      failure: 0,
       totalEngines: 0,
       error: 'VT_API_KEY is not configured on the server.',
     };
@@ -126,7 +152,7 @@ export async function lookupIocOnVirusTotal(
   await waitForKeyRateLimit(apiKey, options?.requestsPerMinutePerKey ?? 4);
 
   let endpoint = '';
-  if (iocType === 'ipv4') {
+  if (iocType === 'ipv4' || iocType === 'ipv6') {
     endpoint = `https://www.virustotal.com/api/v3/ip_addresses/${encodeURIComponent(normalizedValue)}`;
   } else if (iocType === 'domain') {
     endpoint = `https://www.virustotal.com/api/v3/domains/${encodeURIComponent(normalizedValue)}`;
@@ -147,6 +173,21 @@ export async function lookupIocOnVirusTotal(
       signal: AbortSignal.timeout(20000),
     });
 
+    if (res.status === 429) {
+      return {
+        verdict: 'ERROR',
+        malicious: 0,
+        suspicious: 0,
+        harmless: 0,
+        undetected: 0,
+        timeout: 0,
+        failure: 0,
+        totalEngines: 0,
+        rateLimited: true,
+        error: 'VirusTotal rate limit (HTTP 429) reached.',
+      };
+    }
+
     if (res.status === 404) {
       return {
         verdict: 'UNDETECTED',
@@ -154,7 +195,10 @@ export async function lookupIocOnVirusTotal(
         suspicious: 0,
         harmless: 0,
         undetected: 0,
+        timeout: 0,
+        failure: 0,
         totalEngines: 0,
+        vtReportUrl: buildVtGuiUrl(iocType, normalizedValue),
       };
     }
 
@@ -165,6 +209,8 @@ export async function lookupIocOnVirusTotal(
         suspicious: 0,
         harmless: 0,
         undetected: 0,
+        timeout: 0,
+        failure: 0,
         totalEngines: 0,
         error: `VirusTotal HTTP ${res.status}`,
       };
@@ -174,6 +220,7 @@ export async function lookupIocOnVirusTotal(
     const stats = json?.data?.attributes?.last_analysis_stats;
     return {
       ...parseVtStats(stats),
+      vtReportUrl: buildVtGuiUrl(iocType, normalizedValue),
       raw: json,
     };
   } catch (err: any) {
@@ -183,6 +230,8 @@ export async function lookupIocOnVirusTotal(
       suspicious: 0,
       harmless: 0,
       undetected: 0,
+      timeout: 0,
+      failure: 0,
       totalEngines: 0,
       error: err?.message || 'Network error querying VirusTotal',
     };

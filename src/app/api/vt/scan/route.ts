@@ -7,6 +7,142 @@ import { isAttackTechniqueIoc, VtIocType } from '@/lib/vt/extractor';
 import { getAuthorizedVtKeys, lookupIocOnVirusTotal } from '@/lib/vt/client';
 
 export const maxDuration = 60;
+const CHUNK_SIZE = 2;
+
+async function processJobChunk(jobId: string) {
+  const job = await prisma.vtScanJob.findUnique({ where: { id: jobId } });
+  if (!job || ['COMPLETED', 'PARTIALLY_COMPLETED', 'FAILED', 'CANCELLED', 'PAUSED'].includes(job.status)) {
+    const items = await prisma.vtScanJobItem.findMany({
+      where: { jobId },
+      include: { ioc: true },
+    });
+    return { job, results: items.map((i) => i.ioc) };
+  }
+
+  await prisma.vtScanJob.update({
+    where: { id: jobId },
+    data: { status: 'RUNNING' },
+  });
+
+  const settings = await prisma.vtScanSetting.upsert({
+    where: { id: 'default' },
+    update: {},
+    create: {
+      id: 'default',
+      urlLookupEnabled: true,
+      cacheTtlHours: 24,
+      requestsPerMinutePerKey: 4,
+    },
+  });
+
+  const queuedItems = await prisma.vtScanJobItem.findMany({
+    where: { jobId, status: 'QUEUED' },
+    include: { ioc: true },
+    take: CHUNK_SIZE,
+    orderBy: { createdAt: 'asc' },
+  });
+
+  const keys = getAuthorizedVtKeys();
+  const now = new Date();
+  let keyCursor = 0;
+  let pausedFor429 = false;
+
+  for (const item of queuedItems) {
+    const rec = item.ioc;
+    if (isAttackTechniqueIoc(rec.normalizedValue)) {
+      await prisma.vtScanJobItem.update({
+        where: { id: item.id },
+        data: { status: 'SKIPPED', error: 'ATT&CK TTP excluded' },
+      });
+      continue;
+    }
+
+    if (rec.cachedUntil && rec.cachedUntil > now && rec.verdict !== 'PENDING' && rec.verdict !== 'ERROR') {
+      await prisma.vtScanJobItem.update({
+        where: { id: item.id },
+        data: { status: 'COMPLETED' },
+      });
+      continue;
+    }
+
+    const apiKey = keys.length > 0 ? keys[keyCursor % keys.length] : undefined;
+    keyCursor++;
+
+    const vtRes = await lookupIocOnVirusTotal(
+      rec.iocType as VtIocType,
+      rec.normalizedValue,
+      {
+        apiKey,
+        requestsPerMinutePerKey: settings.requestsPerMinutePerKey,
+        urlLookupEnabled: settings.urlLookupEnabled,
+      }
+    );
+
+    if (vtRes.rateLimited) {
+      pausedFor429 = true;
+      break;
+    }
+
+    const cachedUntil = new Date(Date.now() + settings.cacheTtlHours * 3600 * 1000);
+    await prisma.vtIocRecord.update({
+      where: { id: rec.id },
+      data: {
+        verdict: vtRes.verdict,
+        maliciousCount: vtRes.malicious,
+        suspiciousCount: vtRes.suspicious,
+        harmlessCount: vtRes.harmless,
+        undetectedCount: vtRes.undetected,
+        timeoutCount: vtRes.timeout,
+        failureCount: vtRes.failure,
+        totalEngines: vtRes.totalEngines,
+        vtReportUrl: vtRes.vtReportUrl || null,
+        vtJson: vtRes.error ? JSON.stringify({ error: vtRes.error }) : JSON.stringify(vtRes.raw || {}),
+        scannedAt: new Date(),
+        cachedUntil,
+      },
+    });
+
+    await prisma.vtScanJobItem.update({
+      where: { id: item.id },
+      data: {
+        status: vtRes.verdict === 'ERROR' ? 'FAILED' : 'COMPLETED',
+        error: vtRes.error || null,
+      },
+    });
+  }
+
+  const allItems = await prisma.vtScanJobItem.findMany({
+    where: { jobId },
+    include: { ioc: true },
+  });
+
+  const completedCount = allItems.filter((i) => i.status === 'COMPLETED' || i.status === 'SKIPPED').length;
+  const failedCount = allItems.filter((i) => i.status === 'FAILED').length;
+  const remainingCount = allItems.filter((i) => i.status === 'QUEUED').length;
+
+  let nextStatus = 'RUNNING';
+  let pausedReason: string | null = null;
+  if (pausedFor429) {
+    nextStatus = 'PAUSED';
+    pausedReason = 'VirusTotal rate limit (HTTP 429) reached. Resume when quota resets.';
+  } else if (remainingCount === 0) {
+    if (failedCount > 0 && completedCount === 0) nextStatus = 'FAILED';
+    else if (failedCount > 0) nextStatus = 'PARTIALLY_COMPLETED';
+    else nextStatus = 'COMPLETED';
+  }
+
+  const updatedJob = await prisma.vtScanJob.update({
+    where: { id: jobId },
+    data: {
+      status: nextStatus,
+      completedItems: completedCount,
+      failedItems: failedCount,
+      pausedReason,
+    },
+  });
+
+  return { job: updatedJob, results: allItems.map((i) => i.ioc) };
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -18,80 +154,42 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'No IOCs selected to scan.' }, { status: 400 });
     }
 
-    const settings = await prisma.vtScanSetting.upsert({
-      where: { id: 'default' },
-      update: {},
-      create: {
-        id: 'default',
-        urlLookupEnabled: true,
-        cacheTtlHours: 24,
-        requestsPerMinutePerKey: 4,
-      },
-    });
-
     const records = await prisma.vtIocRecord.findMany({
       where: { id: { in: iocIds } },
     });
-
-    // Strictly exclude any MITRE ATT&CK TTP IDs
     const scannable = records.filter((r) => !isAttackTechniqueIoc(r.normalizedValue));
-    const keys = getAuthorizedVtKeys();
-    const now = new Date();
-    const updatedResults = [];
 
-    let keyCursor = 0;
-
-    for (const rec of scannable) {
-      // Reuse valid cache within TTL
-      if (rec.cachedUntil && rec.cachedUntil > now && rec.verdict !== 'PENDING' && rec.verdict !== 'ERROR') {
-        updatedResults.push(rec);
-        continue;
-      }
-
-      const apiKey = keys.length > 0 ? keys[keyCursor % keys.length] : undefined;
-      keyCursor++;
-
-      const vtRes = await lookupIocOnVirusTotal(
-        rec.iocType as VtIocType,
-        rec.normalizedValue,
-        {
-          apiKey,
-          requestsPerMinutePerKey: settings.requestsPerMinutePerKey,
-          urlLookupEnabled: settings.urlLookupEnabled,
-        }
-      );
-
-      const cachedUntil = new Date(Date.now() + settings.cacheTtlHours * 3600 * 1000);
-      const updated = await prisma.vtIocRecord.update({
-        where: { id: rec.id },
-        data: {
-          verdict: vtRes.verdict,
-          maliciousCount: vtRes.malicious,
-          suspiciousCount: vtRes.suspicious,
-          harmlessCount: vtRes.harmless,
-          undetectedCount: vtRes.undetected,
-          totalEngines: vtRes.totalEngines,
-          vtJson: vtRes.error ? JSON.stringify({ error: vtRes.error }) : JSON.stringify(vtRes.raw || {}),
-          scannedAt: new Date(),
-          cachedUntil,
-        },
-      });
-      updatedResults.push(updated);
+    if (scannable.length === 0) {
+      return NextResponse.json({ error: 'No valid scannable IOCs remaining.' }, { status: 400 });
     }
+
+    const job = await prisma.vtScanJob.create({
+      data: {
+        status: 'QUEUED',
+        totalItems: scannable.length,
+        createdById: user.profileId || user.id,
+        items: {
+          create: scannable.map((r) => ({
+            iocId: r.id,
+            status: 'QUEUED',
+          })),
+        },
+      },
+    });
+
+    const outcome = await processJobChunk(job.id);
 
     await recordAuditLog({
       actorId: user.profileId || user.id,
       actorEmail: user.email,
       actorName: user.fullName,
       action: 'VT_IOC_SCAN',
-      targetType: 'VtIocRecord',
-      afterJson: { scannedCount: updatedResults.length },
+      targetType: 'VtScanJob',
+      targetId: job.id,
+      afterJson: { totalItems: scannable.length, status: outcome.job?.status },
     });
 
-    return NextResponse.json({
-      scannedCount: updatedResults.length,
-      results: updatedResults,
-    });
+    return NextResponse.json(outcome);
   } catch (error: any) {
     if (error.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
@@ -99,7 +197,58 @@ export async function POST(req: NextRequest) {
     if (error.message === 'FORBIDDEN') {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
-    console.error('[VT Scan Error]:', error);
-    return NextResponse.json({ error: 'Failed to scan IOCs on VirusTotal' }, { status: 500 });
+    console.error('[VT Scan POST Error]:', error);
+    return NextResponse.json({ error: 'Failed to start VirusTotal scan job' }, { status: 500 });
+  }
+}
+
+export async function GET(req: NextRequest) {
+  try {
+    await requireAuth(UserRole.ANALYST);
+    const jobId = req.nextUrl.searchParams.get('jobId');
+
+    const targetJob = jobId
+      ? await prisma.vtScanJob.findUnique({ where: { id: jobId } })
+      : await prisma.vtScanJob.findFirst({ orderBy: { createdAt: 'desc' } });
+
+    if (!targetJob) {
+      return NextResponse.json({ job: null, results: [] });
+    }
+
+    const outcome = await processJobChunk(targetJob.id);
+    return NextResponse.json(outcome);
+  } catch (error: any) {
+    if (error.message === 'UNAUTHORIZED') {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+    return NextResponse.json({ error: 'Failed to poll scan job' }, { status: 500 });
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  try {
+    await requireAuth(UserRole.ANALYST);
+    const body = await req.json();
+    const jobId = String(body?.jobId || '');
+    const action = String(body?.action || '').toUpperCase();
+
+    if (!jobId || !['RESUME', 'CANCEL'].includes(action)) {
+      return NextResponse.json({ error: 'Invalid jobId or action' }, { status: 400 });
+    }
+
+    const job = await prisma.vtScanJob.update({
+      where: { id: jobId },
+      data: {
+        status: action === 'CANCEL' ? 'CANCELLED' : 'QUEUED',
+        pausedReason: null,
+      },
+    });
+
+    return NextResponse.json({ job });
+  } catch (error: any) {
+    if (error.message === 'UNAUTHORIZED') {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+    return NextResponse.json({ error: 'Failed to update scan job' }, { status: 500 });
   }
 }

@@ -4,14 +4,14 @@ import { requireAuth } from '@/lib/auth';
 import { recordAuditLog } from '@/lib/audit';
 import { UserRole } from '@prisma/client';
 import { isAttackTechniqueIoc } from '@/lib/vt/extractor';
-import { buildVtCsv, buildVtXlsxBuffer } from '@/lib/vt/export';
+import { buildVtAllZipBuffer, buildVtCsv, buildVtXlsxBuffer } from '@/lib/vt/export';
 
 export async function POST(req: NextRequest) {
   try {
     const user = await requireAuth(UserRole.ANALYST);
     const body = await req.json();
 
-    const format = body?.format === 'xlsx' ? 'xlsx' : 'csv';
+    const format = body?.format === 'xlsx' ? 'xlsx' : body?.format === 'zip' ? 'zip' : 'csv';
     const scope = body?.scope === 'selected' ? 'selected' : 'all';
     const category = body?.category ? String(body.category).toLowerCase() : null;
     const iocIds = Array.isArray(body?.iocIds) ? body.iocIds.map(String) : [];
@@ -42,6 +42,17 @@ export async function POST(req: NextRequest) {
       targetType: 'VtIocRecord',
       afterJson: { format, scope, category: category || 'all', rowCount: filtered.length },
     });
+
+    if (format === 'zip') {
+      const zipBuf = await buildVtAllZipBuffer(filtered);
+      return new NextResponse(new Uint8Array(zipBuf), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/zip',
+          'Content-Disposition': `attachment; filename="threatledger-vt-iocs-${scope}.zip"`,
+        },
+      });
+    }
 
     if (format === 'xlsx') {
       const buf = buildVtXlsxBuffer(filtered);
