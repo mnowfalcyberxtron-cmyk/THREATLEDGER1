@@ -194,6 +194,23 @@ export default function IocScannerPage() {
     setExcludedIds(new Set());
   }
 
+  async function handleClearAll() {
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch('/api/vt/extract?all=true', { method: 'DELETE' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to clear IOCs');
+      setIocs([]);
+      setExcludedIds(new Set());
+      setSelectedIds(new Set());
+      setJob(null);
+      setNotice('Cleared all previous IOCs from the scanner.');
+    } catch (err: any) {
+      setError(err.message || 'Failed to clear IOCs');
+    }
+  }
+
   function toggleSelect(id: string) {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -588,6 +605,15 @@ export default function IocScannerPage() {
               >
                 <Download className="w-3.5 h-3.5" />
                 Selected XLSX ({selectedIds.size})
+              </button>
+              <button
+                type="button"
+                disabled={iocs.length === 0 || scanning}
+                onClick={handleClearAll}
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 disabled:opacity-50 text-rose-300 text-xs font-medium border border-rose-500/30 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                Clear All
               </button>
             </div>
           </div>

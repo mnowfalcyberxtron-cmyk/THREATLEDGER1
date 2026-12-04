@@ -117,6 +117,21 @@ export async function POST(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   try {
     const user = await requireAuth(UserRole.ANALYST);
+    const clearAll = req.nextUrl.searchParams.get('all') === 'true';
+
+    if (clearAll) {
+      const res = await prisma.vtIocRecord.deleteMany({});
+      await recordAuditLog({
+        actorId: user.profileId || user.id,
+        actorEmail: user.email,
+        actorName: user.fullName,
+        action: 'VT_IOC_CLEAR_ALL',
+        targetType: 'VtIocRecord',
+        afterJson: { deletedCount: res.count },
+      });
+      return NextResponse.json({ cleared: true, deletedCount: res.count });
+    }
+
     const id = req.nextUrl.searchParams.get('id');
     if (!id) {
       return NextResponse.json({ error: 'IOC id is required' }, { status: 400 });
