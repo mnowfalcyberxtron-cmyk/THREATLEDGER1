@@ -596,18 +596,18 @@ export default function IocScannerPage() {
             <table className="w-full text-left border-collapse text-xs">
               <thead className="bg-slate-950/80 text-slate-400 border-b border-slate-800">
                 <tr>
-                  <th className="px-3 py-2.5 w-8">Sel</th>
+                  <th className="px-3 py-2.5 w-8">Select</th>
                   <th className="px-3 py-2.5">Type</th>
                   <th className="px-3 py-2.5">IOC Value</th>
                   <th className="px-3 py-2.5">Verdict</th>
-                  <th className="px-3 py-2.5">Mal</th>
-                  <th className="px-3 py-2.5">Susp</th>
-                  <th className="px-3 py-2.5">Harm</th>
-                  <th className="px-3 py-2.5">Undet</th>
-                  <th className="px-3 py-2.5">T/O</th>
-                  <th className="px-3 py-2.5">Fail</th>
-                  <th className="px-3 py-2.5">Total</th>
-                  <th className="px-3 py-2.5">VT</th>
+                  <th className="px-3 py-2.5">Malicious</th>
+                  <th className="px-3 py-2.5">Suspicious</th>
+                  <th className="px-3 py-2.5">Harmless</th>
+                  <th className="px-3 py-2.5">Undetected</th>
+                  <th className="px-3 py-2.5">Timeout</th>
+                  <th className="px-3 py-2.5">Failure</th>
+                  <th className="px-3 py-2.5">Total Engines</th>
+                  <th className="px-3 py-2.5">VT Report</th>
                   <th className="px-3 py-2.5 text-right">Exclude</th>
                 </tr>
               </thead>
