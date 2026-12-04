@@ -103,8 +103,19 @@ export function extractIocsFromText(rawText: string): ExtractedIoc[] {
   return results;
 }
 
-export function extractTextFromUploadedBuffer(filename: string, buffer: Buffer): string {
+export async function extractTextFromUploadedBuffer(filename: string, buffer: Buffer): Promise<string> {
   const lower = filename.toLowerCase();
+  if (lower.endsWith('.pdf')) {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const pdfParse = require('pdf-parse');
+    const parsed = await pdfParse(buffer);
+    return String(parsed?.text || '');
+  }
+  if (lower.endsWith('.docx')) {
+    const mammoth = await import('mammoth');
+    const res = await mammoth.extractRawText({ buffer });
+    return String(res?.value || '');
+  }
   if (lower.endsWith('.xlsx') || lower.endsWith('.xlsm') || lower.endsWith('.xls')) {
     const wb = XLSX.read(buffer, { type: 'buffer' });
     const chunks: string[] = [];

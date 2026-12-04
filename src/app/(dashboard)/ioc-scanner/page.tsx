@@ -342,11 +342,11 @@ export default function IocScannerPage() {
 
           <div className="space-y-2">
             <label className="block text-xs font-semibold text-slate-300">
-              Upload Report / Indicator File (TXT, LOG, MD, CSV, JSON, YAML, XML, HTML, EML, XLSX)
+              Upload Report / Indicator File (PDF, DOCX, XLSX, TXT, LOG, MD, CSV, JSON, YAML, XML, HTML, EML)
             </label>
             <input
               type="file"
-              accept=".txt,.log,.md,.csv,.tsv,.json,.jsonl,.yaml,.yml,.xml,.html,.eml,.xlsx,.xlsm,.xls"
+              accept=".pdf,.docx,.txt,.log,.md,.csv,.tsv,.json,.jsonl,.yaml,.yml,.xml,.html,.eml,.xlsx,.xlsm,.xls"
               onChange={(e) => setFile(e.target.files?.[0] || null)}
               className="block w-full text-xs text-slate-300 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-800 file:text-emerald-400 hover:file:bg-slate-700"
             />

@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
         const arrayBuffer = await file.arrayBuffer();
         const buffer = Buffer.from(arrayBuffer);
         // Parse original file strictly in memory and discard buffer
-        rawText += extractTextFromUploadedBuffer(sourceName, buffer) + '\n';
+        rawText += (await extractTextFromUploadedBuffer(sourceName, buffer)) + '\n';
       }
       if (pasted) {
         rawText += pasted;
