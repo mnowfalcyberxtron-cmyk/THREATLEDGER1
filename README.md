@@ -50,6 +50,7 @@ Every assigned group investigation enforces a 15-point CTI checklist (`NOT_APPLI
 | :--- | :--- | :--- |
 | `/dashboard` | All | CTI command center with live group/victim/task metrics and one-click **AI Executive SOC Brief**. |
 | `/ai-assistant` | All | **ThreatLedger AI Copilot** with formatted Markdown output, multi-key/model failover, role-scoped live DB & log context (past, current & future months), and general cybersecurity Q&A. |
+| `/ioc-scanner` | All / Admin | **VirusTotal IOC Scanner** with in-memory multi-format extraction (PDF, DOCX, PPTX, XLSX, RTF, MBOX, ZIP, TAR/GZ/TGZ, text), MITRE ATT&CK TTP exclusion, row-level X-exclude/restore, durable scan jobs with 24h cache & 429 pause/resume, engine ratings, and CSV/XLSX/ZIP exports (Settings tab restricted to Admin/Super Admin). |
 | `/discovery` | All | Multi-source threat actor correlation across Ransomware.live PRO, isMalicious, and RansomWatch historical archive with verification workflow. |
 | `/monitoring` | All | Live ransomware group surveillance and sync triggers. |
 | `/newly-detected` | All | Newly emerged threat groups filtered by IST calendar month. |
@@ -128,6 +129,7 @@ Optional environment variables supported by specific modules:
 - **Supabase Staging Storage:** `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_TEMP_BUCKET`
 - **Custom SMTP / Resend:** `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `RESEND_API_KEY`
 - **AI Model Override & Cron:** `GROQ_MODEL`, `CRON_SECRET`, `GMAIL_ENCRYPTION_KEY`
+- **VirusTotal IOC Scanner:** `VT_API_KEY`, `VT_API_FALLBACK_KEY`
 
 ### 4. Database Setup & Development Server
 ```bash
@@ -142,7 +144,7 @@ Open [http://localhost:3000](http://localhost:3000) (navigate to `/setup` on fir
 npx tsc --noEmit
 npm test
 ```
-Runs **63 tests across 25 suites** from `tests/*.test.mjs`:
+Runs **69 tests across 25 suites** from `tests/*.test.mjs`:
 - `phase1.test.mjs` — Auth, bcrypt, invites, RBAC, IST formatting
 - `phase2.test.mjs` — Monthly discovery boundaries, baseline engine, group merge
 - `phase3.test.mjs` — 15-point checklist, governance decoupling, private notes
@@ -153,6 +155,7 @@ Runs **63 tests across 25 suites** from `tests/*.test.mjs`:
 - `phase9_working_days_and_logo.test.mjs` — Mon–Fri deadline validation, reminder scheduling, brand logo integration
 - `phase10_gmail_submission_archive.test.mjs` — Gmail SMTP submission archive & MIME dispatch
 - `multi_source_discovery.test.mjs` — isMalicious Base64 auth, AES-256-GCM vault, IST month boundaries, RansomWatch historical isolation
+- `vt_ioc_scanner.test.mjs` — ATT&CK TTP exclusion, IPv6/archive parsing, RBAC, durable scan jobs, engine ratings, and CSV/XLSX/ZIP exports
 
 ---
 
