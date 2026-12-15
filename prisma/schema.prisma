@@ -917,16 +917,20 @@ model VtIocRecord {
 }
 
 model VtScanJob {
-  id             String          @id @default(uuid())
-  status         String          @default("QUEUED") // QUEUED, RUNNING, PAUSED, COMPLETED, PARTIALLY_COMPLETED, FAILED, CANCELLED
-  totalItems     Int             @default(0)
-  completedItems Int             @default(0)
-  failedItems    Int             @default(0)
-  pausedReason   String?
-  createdById    String?
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
-  items          VtScanJobItem[]
+  id                    String          @id @default(uuid())
+  status                String          @default("QUEUED") // QUEUED, RUNNING, PAUSED, COMPLETED, PARTIALLY_COMPLETED, FAILED, CANCELLED
+  totalItems            Int             @default(0)
+  completedItems        Int             @default(0)
+  failedItems           Int             @default(0)
+  pausedReason          String?
+  nextResumeAt          DateTime?
+  requesterEmail        String?
+  requesterName         String?
+  completionEmailSentAt DateTime?
+  createdById           String?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+  items                 VtScanJobItem[]
 
   @@index([status, createdAt])
 }

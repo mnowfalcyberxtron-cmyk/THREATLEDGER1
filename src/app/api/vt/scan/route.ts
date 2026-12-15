@@ -5,6 +5,7 @@ import { recordAuditLog } from '@/lib/audit';
 import { UserRole } from '@prisma/client';
 import { isAttackTechniqueIoc, VtIocType } from '@/lib/vt/extractor';
 import { getAuthorizedVtKeys, lookupIocOnVirusTotal } from '@/lib/vt/client';
+import { sendEmail } from '@/lib/email/mailer';
 
 export const maxDuration = 60;
 
@@ -124,13 +125,45 @@ async function processJobChunk(jobId: string) {
 
   let nextStatus = 'RUNNING';
   let pausedReason: string | null = null;
+  let nextResumeAt: Date | null = null;
   if (pausedFor429) {
     nextStatus = 'PAUSED';
-    pausedReason = 'VirusTotal rate limit (HTTP 429) reached. Resume when quota resets.';
+    pausedReason = 'VirusTotal rate limit (HTTP 429) reached. Will auto-resume after quota reset.';
+    nextResumeAt = new Date(Date.now() + 15 * 60 * 1000);
   } else if (remainingCount === 0) {
     if (failedCount > 0 && completedCount === 0) nextStatus = 'FAILED';
     else if (failedCount > 0) nextStatus = 'PARTIALLY_COMPLETED';
     else nextStatus = 'COMPLETED';
+  }
+
+  let completionEmailSentAt = job.completionEmailSentAt;
+  if (
+    (nextStatus === 'COMPLETED' || nextStatus === 'PARTIALLY_COMPLETED') &&
+    job.requesterEmail &&
+    !job.completionEmailSentAt
+  ) {
+    try {
+      const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://threatledger.vercel.app';
+      await sendEmail({
+        to: job.requesterEmail,
+        templateType: 'VT_SCAN_COMPLETED',
+        subject: `[ThreatLedger] VirusTotal IOC Scan ${nextStatus === 'COMPLETED' ? 'Completed' : 'Partially Completed'} (${completedCount}/${allItems.length})`,
+        html: `<div style="font-family:sans-serif;background:#0a101f;color:#e2e8f0;padding:24px;border-radius:12px;">
+          <h2 style="color:#10b981;margin-top:0;">VirusTotal IOC Scan Finished</h2>
+          <p>Hi ${job.requesterName || 'Analyst'},</p>
+          <p>Your VirusTotal IOC scan job has finished with status <strong>${nextStatus}</strong>.</p>
+          <ul>
+            <li><strong>Total IOCs:</strong> ${allItems.length}</li>
+            <li><strong>Completed:</strong> ${completedCount}</li>
+            <li><strong>Failed:</strong> ${failedCount}</li>
+          </ul>
+          <p><a href="${appUrl}/ioc-scanner" style="color:#10b981;font-weight:bold;">Open IOC Scanner in ThreatLedger</a></p>
+        </div>`,
+      });
+      completionEmailSentAt = new Date();
+    } catch (mailErr) {
+      console.error('[VT Scan Completion Email Error]:', mailErr);
+    }
   }
 
   const updatedJob = await prisma.vtScanJob.update({
@@ -140,6 +173,8 @@ async function processJobChunk(jobId: string) {
       completedItems: completedCount,
       failedItems: failedCount,
       pausedReason,
+      nextResumeAt,
+      completionEmailSentAt,
     },
   });
 
@@ -169,6 +204,8 @@ export async function POST(req: NextRequest) {
       data: {
         status: 'QUEUED',
         totalItems: scannable.length,
+        requesterEmail: user.email,
+        requesterName: user.fullName,
         createdById: user.profileId || user.id,
         items: {
           create: scannable.map((r) => ({
