@@ -18,22 +18,35 @@ export interface VtEngineRatings {
 export interface VtKeyConfig {
   primaryConfigured: boolean;
   fallbackConfigured: boolean;
+  totalKeysConfigured: number;
 }
 
 export function getVtKeyConfigStatus(): VtKeyConfig {
   return {
     primaryConfigured: Boolean(process.env.VT_API_KEY?.trim()),
     fallbackConfigured: Boolean(process.env.VT_API_FALLBACK_KEY?.trim()),
+    totalKeysConfigured: getAuthorizedVtKeys().length,
   };
 }
 
 export function getAuthorizedVtKeys(): string[] {
-  const keys: string[] = [];
-  const primary = process.env.VT_API_KEY?.trim();
-  const fallback = process.env.VT_API_FALLBACK_KEY?.trim();
-  if (primary) keys.push(primary);
-  if (fallback && fallback !== primary) keys.push(fallback);
-  return keys;
+  const envNames = [
+    'VT_API_KEY',
+    'VT_API_FALLBACK_KEY',
+    'VT_API_KEY_3',
+    'VT_API_KEY_4',
+    'VT_API_KEY_5',
+    'VT_API_KEY_6',
+    'VT_API_KEY_7',
+    'VT_API_KEY_8',
+    'VT_API_KEY_9',
+  ];
+  const keys = new Set<string>();
+  for (const name of envNames) {
+    const val = process.env[name]?.trim();
+    if (val) keys.add(val);
+  }
+  return Array.from(keys);
 }
 
 export function encodeUrlForVt(url: string): string {
