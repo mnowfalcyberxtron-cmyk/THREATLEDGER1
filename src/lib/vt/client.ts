@@ -11,6 +11,10 @@ export interface VtEngineRatings {
   totalEngines: number;
   vtReportUrl?: string;
   rateLimited?: boolean;
+  limitType?: 'DAILY' | 'MINUTE';
+  retryAfterMs?: number;
+  keyInvalid?: boolean;
+  httpStatus?: number;
   raw?: any;
   error?: string;
 }
@@ -19,34 +23,55 @@ export interface VtKeyConfig {
   primaryConfigured: boolean;
   fallbackConfigured: boolean;
   totalKeysConfigured: number;
+  laneIds: string[];
 }
 
-export function getVtKeyConfigStatus(): VtKeyConfig {
-  return {
-    primaryConfigured: Boolean(process.env.VT_API_KEY?.trim()),
-    fallbackConfigured: Boolean(process.env.VT_API_FALLBACK_KEY?.trim()),
-    totalKeysConfigured: getAuthorizedVtKeys().length,
-  };
+export interface VtKeyLane {
+  laneId: string;
+  apiKey: string;
+}
+
+const KEY_ENV_NAMES = [
+  'VT_API_KEY',
+  'VT_API_FALLBACK_KEY',
+  'VT_API_KEY_2',
+  'VT_API_KEY_3',
+  'VT_API_KEY_4',
+  'VT_API_KEY_5',
+  'VT_API_KEY_6',
+  'VT_API_KEY_7',
+  'VT_API_KEY_8',
+  'VT_API_KEY_9',
+  'VT_API_KEY_10',
+  'VT_API_KEY_11',
+  'VT_API_KEY_12',
+];
+
+export function getAuthorizedVtKeyLanes(): VtKeyLane[] {
+  const seen = new Set<string>();
+  const lanes: VtKeyLane[] = [];
+  for (const name of KEY_ENV_NAMES) {
+    const val = process.env[name]?.trim();
+    if (val && !seen.has(val)) {
+      seen.add(val);
+      lanes.push({ laneId: `key-${lanes.length + 1}`, apiKey: val });
+    }
+  }
+  return lanes;
 }
 
 export function getAuthorizedVtKeys(): string[] {
-  const envNames = [
-    'VT_API_KEY',
-    'VT_API_FALLBACK_KEY',
-    'VT_API_KEY_3',
-    'VT_API_KEY_4',
-    'VT_API_KEY_5',
-    'VT_API_KEY_6',
-    'VT_API_KEY_7',
-    'VT_API_KEY_8',
-    'VT_API_KEY_9',
-  ];
-  const keys = new Set<string>();
-  for (const name of envNames) {
-    const val = process.env[name]?.trim();
-    if (val) keys.add(val);
-  }
-  return Array.from(keys);
+  return getAuthorizedVtKeyLanes().map((l) => l.apiKey);
+}
+
+export function getVtKeyConfigStatus(): VtKeyConfig {
+  const lanes = getAuthorizedVtKeyLanes();
+  return {
+    primaryConfigured: Boolean(process.env.VT_API_KEY?.trim()),
+    fallbackConfigured: Boolean(process.env.VT_API_FALLBACK_KEY?.trim()),
+    totalKeysConfigured: lanes.length,
+    laneIds: lanes.map((l) => l.laneId),
+  };
 }
 
 export function encodeUrlForVt(url: string): string {
@@ -70,7 +95,9 @@ export function buildVtGuiUrl(iocType: VtIocType, normalizedValue: string): stri
   return `https://www.virustotal.com/gui/file/${encodeURIComponent(normalizedValue)}`;
 }
 
-export function parseVtStats(stats: any): Omit<VtEngineRatings, 'raw' | 'error' | 'vtReportUrl' | 'rateLimited'> {
+export function parseVtStats(
+  stats: any
+): Omit<VtEngineRatings, 'raw' | 'error' | 'vtReportUrl' | 'rateLimited' | 'limitType' | 'retryAfterMs' | 'keyInvalid' | 'httpStatus'> {
   const malicious = Number(stats?.malicious || 0);
   const suspicious = Number(stats?.suspicious || 0);
   const harmless = Number(stats?.harmless || 0);
@@ -96,17 +123,10 @@ export function parseVtStats(stats: any): Omit<VtEngineRatings, 'raw' | 'error' 
   };
 }
 
-const keyLastUsedAt = new Map<string, number>();
-
-async function waitForKeyRateLimit(apiKey: string, requestsPerMinutePerKey: number) {
-  const rpm = Math.max(1, requestsPerMinutePerKey || 4);
-  const minIntervalMs = Math.ceil(60000 / rpm);
-  const last = keyLastUsedAt.get(apiKey) || 0;
-  const elapsed = Date.now() - last;
-  if (elapsed < minIntervalMs) {
-    await new Promise((r) => setTimeout(r, minIntervalMs - elapsed));
-  }
-  keyLastUsedAt.set(apiKey, Date.now());
+export function computeNextUtcMidnightBufferMs(now = Date.now()): number {
+  const d = new Date(now);
+  const nextMidnight = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 5, 0);
+  return Math.max(60_000, nextMidnight - now);
 }
 
 export async function lookupIocOnVirusTotal(
@@ -162,8 +182,6 @@ export async function lookupIocOnVirusTotal(
     };
   }
 
-  await waitForKeyRateLimit(apiKey, options?.requestsPerMinutePerKey ?? 4);
-
   let endpoint = '';
   if (iocType === 'ipv4' || iocType === 'ipv6') {
     endpoint = `https://www.virustotal.com/api/v3/ip_addresses/${encodeURIComponent(normalizedValue)}`;
@@ -186,7 +204,32 @@ export async function lookupIocOnVirusTotal(
       signal: AbortSignal.timeout(20000),
     });
 
+    if (res.status === 401 || res.status === 403) {
+      return {
+        verdict: 'ERROR',
+        malicious: 0,
+        suspicious: 0,
+        harmless: 0,
+        undetected: 0,
+        timeout: 0,
+        failure: 0,
+        totalEngines: 0,
+        keyInvalid: true,
+        httpStatus: res.status,
+        error: `VirusTotal API key unauthorized (HTTP ${res.status}).`,
+      };
+    }
+
     if (res.status === 429) {
+      const retryAfterHdr = Number(res.headers.get('retry-after') || 0);
+      const errText = await res.text().catch(() => '');
+      const isDaily =
+        /daily|per\s*day|quota\s*exceeded|quotaexceedederror/i.test(errText) &&
+        !/minute/i.test(errText);
+      const retryAfterMs = isDaily
+        ? Math.max(retryAfterHdr * 1000, computeNextUtcMidnightBufferMs())
+        : Math.max(retryAfterHdr * 1000, 65_000);
+
       return {
         verdict: 'ERROR',
         malicious: 0,
@@ -197,7 +240,12 @@ export async function lookupIocOnVirusTotal(
         failure: 0,
         totalEngines: 0,
         rateLimited: true,
-        error: 'VirusTotal rate limit (HTTP 429) reached.',
+        limitType: isDaily ? 'DAILY' : 'MINUTE',
+        retryAfterMs,
+        httpStatus: 429,
+        error: isDaily
+          ? 'VirusTotal daily quota reached (HTTP 429). Key cooling down until UTC reset.'
+          : 'VirusTotal per-minute rate limit reached (HTTP 429). Key cooling down for ~65s.',
       };
     }
 
@@ -211,6 +259,7 @@ export async function lookupIocOnVirusTotal(
         timeout: 0,
         failure: 0,
         totalEngines: 0,
+        httpStatus: 404,
         vtReportUrl: buildVtGuiUrl(iocType, normalizedValue),
       };
     }
@@ -225,6 +274,7 @@ export async function lookupIocOnVirusTotal(
         timeout: 0,
         failure: 0,
         totalEngines: 0,
+        httpStatus: res.status,
         error: `VirusTotal HTTP ${res.status}`,
       };
     }
@@ -233,6 +283,7 @@ export async function lookupIocOnVirusTotal(
     const stats = json?.data?.attributes?.last_analysis_stats;
     return {
       ...parseVtStats(stats),
+      httpStatus: 200,
       vtReportUrl: buildVtGuiUrl(iocType, normalizedValue),
       raw: json,
     };

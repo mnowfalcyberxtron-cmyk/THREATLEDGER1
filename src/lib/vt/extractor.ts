@@ -10,11 +10,50 @@ export interface ExtractedIoc {
   iocType: VtIocType;
   normalizedValue: string;
   originalValue: string;
+  iocCategory?: string | null;
 }
 
+const VALID_IOC_TYPES = new Set<VtIocType>(['ipv4', 'ipv6', 'domain', 'url', 'md5', 'sha1', 'sha256']);
 const ATTACK_TTP_RE = /^(?:T\d{4}(?:\.\d{3})?|TA\d{4}|[SGMCD]\d{4})$/i;
 const MAX_ARCHIVE_MEMBERS = 50;
 const MAX_ARCHIVE_BYTES = 20 * 1024 * 1024; // 20 MB
+
+const IOC_VALUE_HEADERS = new Set([
+  'ioc',
+  'ioc value',
+  'ioc_value',
+  'indicator',
+  'indicator value',
+  'indicator_value',
+  'value',
+  'observable',
+  'artifact',
+]);
+
+const IOC_TYPE_HEADERS = new Set([
+  'ioc type',
+  'ioc_type',
+  'type',
+  'indicator type',
+  'indicator_type',
+  'kind',
+]);
+
+const IOC_CATEGORY_HEADERS = new Set([
+  'ioc category',
+  'ioc_category',
+  'category',
+  'group',
+  'threat group',
+  'threat actor',
+  'threat_actor',
+  'actor',
+  'family',
+  'malware',
+  'malware family',
+  'campaign',
+  'tag',
+]);
 
 export function refangText(raw: string): string {
   return raw
@@ -27,6 +66,33 @@ export function isAttackTechniqueIoc(value: string): boolean {
   const refanged = refangText(value).trim();
   if (!refanged) return false;
   return ATTACK_TTP_RE.test(refanged);
+}
+
+function normalizeHeader(h: unknown): string {
+  return String(h ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+function normalizeCategory(raw: unknown): string | null {
+  const val = String(raw ?? '').trim().replace(/\s+/g, ' ');
+  if (!val) return null;
+  return val.slice(0, 100);
+}
+
+function normalizeExplicitIocType(raw: unknown): VtIocType | null {
+  const t = String(raw ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+  if (!t) return null;
+  if (t === 'ip' || t === 'ipv4' || t === 'ipv4addr' || t === 'ipaddress') return 'ipv4';
+  if (t === 'ipv6' || t === 'ipv6addr') return 'ipv6';
+  if (t === 'domain' || t === 'hostname' || t === 'fqdn' || t === 'host') return 'domain';
+  if (t === 'url' || t === 'uri' || t === 'link') return 'url';
+  if (t === 'md5') return 'md5';
+  if (t === 'sha1') return 'sha1';
+  if (t === 'sha256') return 'sha256';
+  if (VALID_IOC_TYPES.has(t as VtIocType)) return t as VtIocType;
+  return null;
 }
 
 function isValidIpv4(ip: string): boolean {
@@ -53,17 +119,68 @@ function isReservedIpv6(ip: string): boolean {
   return lower === '::1' || lower === '::' || lower.startsWith('fe80:') || lower.startsWith('fc') || lower.startsWith('fd');
 }
 
-export function extractIocsFromText(rawText: string): ExtractedIoc[] {
-  const text = refangText(rawText || '');
-  const seen = new Set<string>();
-  const results: ExtractedIoc[] = [];
+function detectSingleIoc(rawValue: string, explicitType?: VtIocType | null): ExtractedIoc | null {
+  const originalValue = rawValue.trim();
+  if (!originalValue) return null;
+  const refanged = refangText(originalValue).trim();
+  if (!refanged || isAttackTechniqueIoc(refanged)) return null;
 
-  const add = (iocType: VtIocType, originalValue: string, normalizedValue: string) => {
+  if (/^[a-fA-F0-9]{64}$/.test(refanged)) {
+    return { iocType: 'sha256', originalValue, normalizedValue: refanged.toLowerCase() };
+  }
+  if (/^[a-fA-F0-9]{40}$/.test(refanged)) {
+    return { iocType: 'sha1', originalValue, normalizedValue: refanged.toLowerCase() };
+  }
+  if (/^[a-fA-F0-9]{32}$/.test(refanged)) {
+    return { iocType: 'md5', originalValue, normalizedValue: refanged.toLowerCase() };
+  }
+  if (/^https?:\/\/\S+$/i.test(refanged)) {
+    const cleaned = refanged.replace(/[.,;:!?]+$/, '');
+    try {
+      const parsed = new URL(cleaned);
+      if (parsed.hostname && !isAttackTechniqueIoc(parsed.hostname)) {
+        return { iocType: 'url', originalValue, normalizedValue: cleaned };
+      }
+    } catch {
+      // fall through
+    }
+  }
+  if (isValidIpv4(refanged)) {
+    if (isPrivateOrReservedIpv4(refanged)) return null;
+    return { iocType: 'ipv4', originalValue, normalizedValue: refanged };
+  }
+  if (/^(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}$/.test(refanged)) {
+    if (isReservedIpv6(refanged)) return null;
+    return { iocType: 'ipv6', originalValue, normalizedValue: refanged.toLowerCase() };
+  }
+  const domainCandidate = refanged.toLowerCase().replace(/[.,;:!?]+$/, '');
+  if (
+    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/.test(domainCandidate) &&
+    !isAttackTechniqueIoc(domainCandidate)
+  ) {
+    if (explicitType === 'url') {
+      return { iocType: 'url', originalValue, normalizedValue: `http://${domainCandidate}` };
+    }
+    return { iocType: 'domain', originalValue, normalizedValue: domainCandidate };
+  }
+  return null;
+}
+
+export function extractIocsFromText(rawText: string, defaultCategory?: string | null): ExtractedIoc[] {
+  const text = refangText(rawText || '');
+  const cat = normalizeCategory(defaultCategory);
+  const seen = new Map<string, ExtractedIoc>();
+
+  const add = (iocType: VtIocType, originalValue: string, normalizedValue: string, rowCategory?: string | null) => {
     if (!normalizedValue || isAttackTechniqueIoc(normalizedValue)) return;
     const key = `${iocType}:${normalizedValue}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    results.push({ iocType, originalValue, normalizedValue });
+    const existing = seen.get(key);
+    const nextCat = rowCategory ?? cat ?? null;
+    if (existing) {
+      if (!existing.iocCategory && nextCat) existing.iocCategory = nextCat;
+      return;
+    }
+    seen.set(key, { iocType, originalValue, normalizedValue, iocCategory: nextCat });
   };
 
   // 1. Hashes (SHA256, SHA1, MD5)
@@ -119,7 +236,102 @@ export function extractIocsFromText(rawText: string): ExtractedIoc[] {
     add('domain', m[0], domain);
   }
 
-  return results;
+  return Array.from(seen.values());
+}
+
+/**
+ * Extracts IOCs from tabular Excel/CSV sheets while preserving structured
+ * `IOC Type` and `ioc category` columns (e.g. "Artex").
+ */
+export function extractIocsFromWorkbook(
+  wb: XLSX.WorkBook,
+  defaultCategory?: string | null
+): ExtractedIoc[] {
+  const fallbackCat = normalizeCategory(defaultCategory);
+  const seen = new Map<string, ExtractedIoc>();
+
+  const addItem = (item: ExtractedIoc) => {
+    const key = `${item.iocType}:${item.normalizedValue}`;
+    const existing = seen.get(key);
+    if (existing) {
+      if (!existing.iocCategory && item.iocCategory) {
+        existing.iocCategory = item.iocCategory;
+      }
+      return;
+    }
+    seen.set(key, item);
+  };
+
+  for (const sheetName of wb.SheetNames) {
+    const ws = wb.Sheets[sheetName];
+    if (!ws) continue;
+
+    const matrix = XLSX.utils.sheet_to_json<unknown[]>(ws, {
+      header: 1,
+      defval: '',
+      blankrows: false,
+    });
+    if (matrix.length === 0) continue;
+
+    // Locate header row within the first 5 rows
+    let headerIdx = -1;
+    let iocCol = -1;
+    let typeCol = -1;
+    let catCol = -1;
+
+    for (let r = 0; r < Math.min(5, matrix.length); r++) {
+      const row = matrix[r] || [];
+      let foundIoc = -1;
+      let foundType = -1;
+      let foundCat = -1;
+
+      for (let c = 0; c < row.length; c++) {
+        const h = normalizeHeader(row[c]);
+        if (!h) continue;
+        if (foundIoc === -1 && IOC_VALUE_HEADERS.has(h)) foundIoc = c;
+        else if (foundType === -1 && IOC_TYPE_HEADERS.has(h)) foundType = c;
+        else if (foundCat === -1 && IOC_CATEGORY_HEADERS.has(h)) foundCat = c;
+      }
+
+      if (foundIoc !== -1) {
+        headerIdx = r;
+        iocCol = foundIoc;
+        typeCol = foundType;
+        catCol = foundCat;
+        break;
+      }
+    }
+
+    if (headerIdx !== -1 && iocCol !== -1) {
+      for (let r = headerIdx + 1; r < matrix.length; r++) {
+        const row = matrix[r] || [];
+        const rawIoc = String(row[iocCol] ?? '').trim();
+        if (!rawIoc) continue;
+
+        const explicitType = typeCol !== -1 ? normalizeExplicitIocType(row[typeCol]) : null;
+        const rowCat =
+          catCol !== -1 ? normalizeCategory(row[catCol]) ?? fallbackCat : fallbackCat;
+
+        const single = detectSingleIoc(rawIoc, explicitType);
+        if (single) {
+          addItem({ ...single, iocCategory: rowCat });
+        } else {
+          // Handle cells containing multiple IOCs or embedded text
+          for (const extracted of extractIocsFromText(rawIoc, rowCat)) {
+            addItem(extracted);
+          }
+        }
+      }
+    } else {
+      // Fallback: unstructured sheet → extract from CSV text
+      const csvText = XLSX.utils.sheet_to_csv(ws);
+      for (const extracted of extractIocsFromText(csvText, fallbackCat)) {
+        addItem(extracted);
+      }
+    }
+  }
+
+  return Array.from(seen.values());
 }
 
 function stripRtf(rtf: string): string {
@@ -246,4 +458,23 @@ export async function extractTextFromUploadedBuffer(filename: string, buffer: Bu
   }
 
   return buffer.toString('utf-8');
+}
+
+export async function extractIocsFromUploadedBuffer(
+  filename: string,
+  buffer: Buffer,
+  defaultCategory?: string | null
+): Promise<ExtractedIoc[]> {
+  const lower = filename.toLowerCase();
+  if (lower.endsWith('.xlsx') || lower.endsWith('.xlsm') || lower.endsWith('.xls')) {
+    const wb = XLSX.read(buffer, { type: 'buffer' });
+    return extractIocsFromWorkbook(wb, defaultCategory);
+  }
+  if (lower.endsWith('.csv') || lower.endsWith('.tsv')) {
+    const text = buffer.toString('utf-8');
+    const wb = XLSX.read(text, { type: 'string' });
+    return extractIocsFromWorkbook(wb, defaultCategory);
+  }
+  const text = await extractTextFromUploadedBuffer(filename, buffer);
+  return extractIocsFromText(text, defaultCategory);
 }

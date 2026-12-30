@@ -890,30 +890,32 @@ model SourceCredential {
 }
 
 model VtIocRecord {
-  id              String    @id @default(uuid())
-  iocType         String    // ipv4, ipv6, domain, url, md5, sha1, sha256
+  id              String          @id @default(uuid())
+  iocType         String          // ipv4, ipv6, domain, url, md5, sha1, sha256
+  iocCategory     String?         // e.g. Artex (from Excel "ioc category" column)
   normalizedValue String
   originalValue   String
-  sourceName      String    @default("pasted-text")
-  verdict         String    @default("PENDING") // PENDING, MALICIOUS, SUSPICIOUS, HARMLESS, UNDETECTED, ERROR, SKIPPED
-  maliciousCount  Int       @default(0)
-  suspiciousCount Int       @default(0)
-  harmlessCount   Int       @default(0)
-  undetectedCount Int       @default(0)
-  timeoutCount    Int       @default(0)
-  failureCount    Int       @default(0)
-  totalEngines    Int       @default(0)
+  sourceName      String          @default("pasted-text")
+  verdict         String          @default("PENDING") // PENDING, MALICIOUS, SUSPICIOUS, HARMLESS, UNDETECTED, ERROR, SKIPPED
+  maliciousCount  Int             @default(0)
+  suspiciousCount Int             @default(0)
+  harmlessCount   Int             @default(0)
+  undetectedCount Int             @default(0)
+  timeoutCount    Int             @default(0)
+  failureCount    Int             @default(0)
+  totalEngines    Int             @default(0)
   vtReportUrl     String?
-  vtJson          String?   @db.Text
+  vtJson          String?         @db.Text
   scannedAt       DateTime?
   cachedUntil     DateTime?
   createdById     String?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
   jobItems        VtScanJobItem[]
 
   @@unique([iocType, normalizedValue])
   @@index([verdict, updatedAt])
+  @@index([iocCategory])
 }
 
 model VtScanJob {
@@ -922,6 +924,13 @@ model VtScanJob {
   totalItems            Int             @default(0)
   completedItems        Int             @default(0)
   failedItems           Int             @default(0)
+  batchSize             Int             @default(500)
+  totalBatches          Int             @default(1)
+  completedBatches      Int             @default(0)
+  currentBatch          Int             @default(1)
+  activeKeyCount        Int             @default(0)
+  keyStateJson          String?         @db.Text
+  lastBatchSummary      String?         @db.Text
   pausedReason          String?
   nextResumeAt          DateTime?
   requesterEmail        String?
@@ -936,18 +945,21 @@ model VtScanJob {
 }
 
 model VtScanJobItem {
-  id        String      @id @default(uuid())
-  jobId     String
-  iocId     String
-  status    String      @default("QUEUED") // QUEUED, COMPLETED, FAILED, SKIPPED
-  error     String?
-  createdAt DateTime    @default(now())
-  updatedAt DateTime    @updatedAt
-  job       VtScanJob   @relation(fields: [jobId], references: [id], onDelete: Cascade)
-  ioc       VtIocRecord @relation(fields: [iocId], references: [id], onDelete: Cascade)
+  id          String      @id @default(uuid())
+  jobId       String
+  iocId       String
+  batchNumber Int         @default(1)
+  keyLane     String?
+  status      String      @default("QUEUED") // QUEUED, COMPLETED, FAILED, SKIPPED
+  error       String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  job         VtScanJob   @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  ioc         VtIocRecord @relation(fields: [iocId], references: [id], onDelete: Cascade)
 
   @@unique([jobId, iocId])
   @@index([jobId, status])
+  @@index([jobId, batchNumber, status])
 }
 
 model VtScanSetting {

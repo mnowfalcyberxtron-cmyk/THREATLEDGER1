@@ -18,6 +18,7 @@ import {
 import Link from 'next/link';
 import { AssignmentStatus, DiscoveryStatus } from '@prisma/client';
 import { DashboardAIBrief } from '@/components/ai/DashboardAIBrief';
+import { DashboardIocCategoryCard } from '@/components/vt/DashboardIocCategoryCard';
 
 export const dynamic = 'force-dynamic';
 
@@ -181,6 +182,9 @@ export default async function DashboardPage() {
 
       {/* AI Executive SOC Brief */}
       <DashboardAIBrief />
+
+      {/* IOC Scanner Category Summary */}
+      <DashboardIocCategoryCard />
 
       {/* Critical Separation Banner: Section 35 */}
       <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 flex items-center justify-between flex-wrap gap-4 text-xs">
