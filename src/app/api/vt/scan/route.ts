@@ -1,14 +1,36 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import prisma from '@/lib/prisma';
 import { requireAuth } from '@/lib/auth';
 import { recordAuditLog } from '@/lib/audit';
 import { UserRole } from '@prisma/client';
 import { isAttackTechniqueIoc } from '@/lib/vt/extractor';
 import { getAuthorizedVtKeyLanes } from '@/lib/vt/client';
-import { processJobWave } from '@/lib/vt/job-runner';
+import { processJobLoop, processJobWave, TERMINAL_JOB_STATUSES } from '@/lib/vt/job-runner';
 
-export const maxDuration = 60;
+export const maxDuration = 300;
 const INSERT_CHUNK_SIZE = 500;
+
+function kickBackgroundRunner(jobId: string, origin: string) {
+  after(async () => {
+    try {
+      const loopOutcome = await processJobLoop(jobId, { maxTotalMs: 240_000 });
+      const status = loopOutcome.job?.status;
+      if (status && !TERMINAL_JOB_STATUSES.has(status) && status !== 'PAUSED') {
+        const baseUrl = process.env.NEXT_PUBLIC_APP_URL || origin;
+        const headers: Record<string, string> = { 'x-vt-relay-hop': '1' };
+        const cronSecret = process.env.CRON_SECRET?.trim();
+        if (cronSecret) headers.authorization = `Bearer ${cronSecret}`;
+        await fetch(`${baseUrl.replace(/\/$/, '')}/api/vt/cron`, {
+          method: 'GET',
+          headers,
+          signal: AbortSignal.timeout(5000),
+        }).catch(() => {});
+      }
+    } catch (err) {
+      console.error('[VT Background Runner Error]:', err);
+    }
+  });
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -94,6 +116,11 @@ export async function POST(req: NextRequest) {
 
     const outcome = await processJobWave(job.id);
 
+    // Keep scanning in the background even if the analyst closes the browser
+    if (outcome.job && !TERMINAL_JOB_STATUSES.has(outcome.job.status) && outcome.job.status !== 'PAUSED') {
+      kickBackgroundRunner(job.id, req.nextUrl.origin);
+    }
+
     await recordAuditLog({
       actorId: user.profileId || user.id,
       actorEmail: user.email,
@@ -176,6 +203,10 @@ export async function PATCH(req: NextRequest) {
         keyStateJson: action === 'RESUME' ? null : existing.keyStateJson,
       },
     });
+
+    if (action === 'RESUME') {
+      kickBackgroundRunner(job.id, req.nextUrl.origin);
+    }
 
     return NextResponse.json({ job });
   } catch (error: any) {

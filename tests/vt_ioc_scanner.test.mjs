@@ -65,6 +65,16 @@ test('ThreatLedger VT IOC Scanner — Offline Verification Suite', async (t) => 
     assert.ok(exportSrc.includes('by-ioc-category/'), 'ZIP export must include category-grouped CSVs');
     assert.ok(exportSrc.includes('Category Summary'), 'XLSX export must include Category Summary sheet');
 
+    const exportRoute = fs.readFileSync(path.join(ROOT, 'src/app/api/vt/export/route.ts'), 'utf8');
+    assert.ok(exportRoute.includes('VALID_VERDICTS'), 'Export route must filter by verdict');
+    assert.ok(exportRoute.includes('batchNumber'), 'Export route must support batch-wise downloads');
+
+    const runnerSrc = fs.readFileSync(path.join(ROOT, 'src/lib/vt/job-runner.ts'), 'utf8');
+    assert.ok(runnerSrc.includes('processJobLoop'), 'Job runner must export background loop runner');
+
+    const scanRoute = fs.readFileSync(path.join(ROOT, 'src/app/api/vt/scan/route.ts'), 'utf8');
+    assert.ok(scanRoute.includes('kickBackgroundRunner'), 'Scan route must schedule background continuation via after()');
+
     const dashSrc = fs.readFileSync(path.join(ROOT, 'src/app/(dashboard)/dashboard/page.tsx'), 'utf8');
     assert.ok(dashSrc.includes('DashboardIocCategoryCard'), 'Dashboard must render IOC category summary card');
 

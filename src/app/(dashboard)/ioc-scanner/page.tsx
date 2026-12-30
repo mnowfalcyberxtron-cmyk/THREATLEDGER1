@@ -171,6 +171,7 @@ function IocScannerInner() {
   // Job state
   const [job, setJob] = useState<VtScanJob | null>(null);
   const [batches, setBatches] = useState<BatchSummary[]>([]);
+  const [selectedBatch, setSelectedBatch] = useState<number | null>(null);
   const [keyStates, setKeyStates] = useState<KeyLaneState[]>([]);
   const [scanning, setScanning] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -464,7 +465,11 @@ function IocScannerInner() {
     }
   }
 
-  async function handleExport(format: 'csv' | 'xlsx' | 'zip', scope: 'all' | 'selected') {
+  async function handleExport(
+    format: 'csv' | 'xlsx' | 'zip',
+    scope: 'all' | 'selected' | 'batch',
+    batchNumberOverride?: number
+  ) {
     setExporting(true);
     setError(null);
     try {
@@ -476,18 +481,27 @@ function IocScannerInner() {
           scope,
           iocType: typeFilter,
           iocCategory: iocCategoryFilter,
+          verdict: verdictFilter !== 'ALL' ? verdictFilter : undefined,
           iocIds: scope === 'selected' ? Array.from(selectedIds) : undefined,
+          jobId: scope === 'batch' ? job?.id : undefined,
+          batchNumber: scope === 'batch' ? batchNumberOverride : undefined,
         }),
       });
       if (!res.ok) {
         const parsed = await safeParseResponse(res);
         throw new Error(parsed.errorText || 'Export failed');
       }
+      const cd = res.headers.get('content-disposition') || '';
+      const fnMatch = cd.match(/filename="([^"]+)"/i);
+      const fallbackName =
+        scope === 'batch' && batchNumberOverride
+          ? `threatledger-vt-iocs-batch-${batchNumberOverride}.${format}`
+          : `threatledger-vt-iocs-${scope}.${format}`;
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `threatledger-vt-iocs-${scope}.${format}`;
+      a.download = fnMatch?.[1] || fallbackName;
       a.click();
       URL.revokeObjectURL(url);
     } catch (err: any) {
@@ -803,33 +817,102 @@ function IocScannerInner() {
                   {invalidKeyCount > 0 && (
                     <span className="text-rose-400">{invalidKeyCount} invalid (401/403)</span>
                   )}
+                  {!TERMINAL_STATUSES.has(job.status) && job.status !== 'PAUSED' && (
+                    <span className="ml-auto px-2 py-0.5 rounded bg-emerald-950/50 border border-emerald-500/30 text-emerald-300 text-[10px]">
+                      Background runner active (safe to close browser)
+                    </span>
+                  )}
                 </div>
               )}
 
-              {/* Batch-Wise Result Pills */}
+              {/* Batch-Wise Result Pills (clickable to download that batch alone) */}
               {batches.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-800/80">
-                  {batches.slice(0, 30).map((b) => (
-                    <span
-                      key={b.batchNumber}
-                      className={`px-2 py-1 rounded text-[10px] font-mono border ${
-                        b.status === 'COMPLETED'
-                          ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300'
-                          : b.status === 'RUNNING'
-                          ? 'bg-sky-950/50 border-sky-500/40 text-sky-300'
-                          : b.status === 'PARTIALLY_COMPLETED' || b.status === 'FAILED'
-                          ? 'bg-rose-950/50 border-rose-500/40 text-rose-300'
-                          : 'bg-slate-900 border-slate-800 text-slate-400'
-                      }`}
+                <div className="space-y-2 pt-2 border-t border-slate-800/80">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {batches.slice(0, 30).map((b) => {
+                      const isSelected = selectedBatch === b.batchNumber;
+                      return (
+                        <button
+                          key={b.batchNumber}
+                          type="button"
+                          onClick={() =>
+                            setSelectedBatch(isSelected ? null : b.batchNumber)
+                          }
+                          title={`Click to download Batch ${b.batchNumber}`}
+                          className={`px-2 py-1 rounded text-[10px] font-mono border cursor-pointer transition-colors ${
+                            isSelected
+                              ? 'ring-1 ring-emerald-400 bg-emerald-500/20 border-emerald-400 text-white'
+                              : b.status === 'COMPLETED'
+                              ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300 hover:border-emerald-300'
+                              : b.status === 'RUNNING'
+                              ? 'bg-sky-950/50 border-sky-500/40 text-sky-300 hover:border-sky-300'
+                              : b.status === 'PARTIALLY_COMPLETED' || b.status === 'FAILED'
+                              ? 'bg-rose-950/50 border-rose-500/40 text-rose-300 hover:border-rose-300'
+                              : 'bg-slate-900 border-slate-800 text-slate-400 hover:border-slate-600'
+                          }`}
+                        >
+                          B{b.batchNumber}: {b.completed}/{b.total}
+                        </button>
+                      );
+                    })}
+                    {batches.length > 30 && (
+                      <span className="px-2 py-1 text-[10px] text-slate-500">
+                        +{batches.length - 30} more batches
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Per-batch download controls */}
+                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                    <span className="text-slate-400 font-semibold">Download Batch:</span>
+                    <select
+                      value={selectedBatch ?? batches[0]?.batchNumber ?? 1}
+                      onChange={(e) => setSelectedBatch(Number(e.target.value))}
+                      className="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-slate-200"
                     >
-                      B{b.batchNumber}: {b.completed}/{b.total}
-                    </span>
-                  ))}
-                  {batches.length > 30 && (
-                    <span className="px-2 py-1 text-[10px] text-slate-500">
-                      +{batches.length - 30} more batches
-                    </span>
-                  )}
+                      {batches.map((b) => (
+                        <option key={b.batchNumber} value={b.batchNumber}>
+                          Batch {b.batchNumber} ({b.completed}/{b.total} · {b.status})
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={exporting}
+                      onClick={() =>
+                        handleExport('csv', 'batch', selectedBatch ?? batches[0]?.batchNumber ?? 1)
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-emerald-300 font-semibold border border-slate-700 cursor-pointer"
+                    >
+                      <Download className="w-3 h-3" />
+                      Batch {selectedBatch ?? batches[0]?.batchNumber ?? 1}
+                      {verdictFilter !== 'ALL' ? ` ${verdictFilter}` : ''} CSV
+                    </button>
+                    <button
+                      type="button"
+                      disabled={exporting}
+                      onClick={() =>
+                        handleExport('xlsx', 'batch', selectedBatch ?? batches[0]?.batchNumber ?? 1)
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-emerald-300 font-semibold border border-slate-700 cursor-pointer"
+                    >
+                      <Download className="w-3 h-3" />
+                      Batch {selectedBatch ?? batches[0]?.batchNumber ?? 1}
+                      {verdictFilter !== 'ALL' ? ` ${verdictFilter}` : ''} XLSX
+                    </button>
+                    <button
+                      type="button"
+                      disabled={exporting}
+                      onClick={() =>
+                        handleExport('zip', 'batch', selectedBatch ?? batches[0]?.batchNumber ?? 1)
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 font-semibold border border-slate-700 cursor-pointer"
+                    >
+                      <Download className="w-3 h-3" />
+                      Batch {selectedBatch ?? batches[0]?.batchNumber ?? 1}
+                      {verdictFilter !== 'ALL' ? ` ${verdictFilter}` : ''} ZIP
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -943,7 +1026,7 @@ function IocScannerInner() {
               className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 text-xs font-medium border border-slate-700 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
-              All Categories (ZIP)
+              {verdictFilter !== 'ALL' ? `${verdictFilter} Categories (ZIP)` : 'All Categories (ZIP)'}
             </button>
             <button
               type="button"
@@ -952,7 +1035,7 @@ function IocScannerInner() {
               className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 text-xs font-medium border border-slate-700 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
-              All CSV
+              {verdictFilter !== 'ALL' ? `${verdictFilter} CSV` : 'All CSV'}
             </button>
             <button
               type="button"
@@ -961,7 +1044,7 @@ function IocScannerInner() {
               className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 text-xs font-medium border border-slate-700 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
-              All XLSX
+              {verdictFilter !== 'ALL' ? `${verdictFilter} XLSX` : 'All XLSX'}
             </button>
             <button
               type="button"

@@ -528,3 +528,40 @@ export async function processJobWave(jobId: string, options?: { maxDurationMs?: 
     keyStates,
   };
 }
+
+/**
+ * Continuously processes waves for a scan job inside a single server invocation
+ * so jobs keep making progress even when the analyst closes the browser.
+ * Exits cleanly when terminal, paused on daily quota, or maxTotalMs is reached.
+ */
+export async function processJobLoop(
+  jobId: string,
+  options?: { maxTotalMs?: number }
+) {
+  const maxTotalMs = options?.maxTotalMs ?? 240_000;
+  const startedAt = Date.now();
+  let lastOutcome = await processJobWave(jobId);
+
+  while (Date.now() - startedAt < maxTotalMs - 15_000) {
+    const job = lastOutcome.job;
+    if (!job || TERMINAL_JOB_STATUSES.has(job.status) || job.status === 'PAUSED') {
+      break;
+    }
+
+    // Wait until the earliest per-minute key cooldown expires (capped to remaining budget)
+    const remainingBudgetMs = maxTotalMs - 10_000 - (Date.now() - startedAt);
+    if (remainingBudgetMs <= 1000) break;
+
+    let waitMs = 2000;
+    if (job.nextResumeAt) {
+      const diff = new Date(job.nextResumeAt).getTime() - Date.now();
+      if (diff > remainingBudgetMs) break; // Leave for next relay/cron wave
+      if (diff > 0) waitMs = Math.max(1500, diff + 500);
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+    lastOutcome = await processJobWave(jobId);
+  }
+
+  return lastOutcome;
+}
